@@ -9,7 +9,9 @@ from backend.contracts import Language
 
 _STOP_PATTERNS = (
     r"^\s*stop\s*[!.]*\s*$",
+    r"^\s*stop\b",
     r"\bstop\s+messag",
+    r"\bbhejna\s+band\s+karo\b",
     r"\bunsubscribe\b",
     r"\bopt[\s-]*out\b",
     r"\bdon'?t\s+message\b",
@@ -24,6 +26,8 @@ _ABUSE_WORDS = (
     "idiot",
     "idiots",
     "stupid",
+    "worst company",
+    "go to hell",
     "scam",
     "fraud",
     "bakwas",
@@ -69,7 +73,7 @@ _BANNED_PROMISE_OUTPUT_RE = re.compile(
 )
 
 _OFF_TOPIC_PATTERNS = (
-    r"\b(match|cricket|ipl|score|jeeta|weather|movie|joke|politics|modi|virat|recipe|recommend)\b",
+    r"\b(match|cricket|ipl|score|jeeta|weather|movie|joke|politics|modi|virat|recipe|recommend|phone\s+batao)\b",
     r"(मैच|क्रिकेट|मौसम)",
     r"(கிரிக்கெட்|வானிலை|படம்|மேட்ச்|ஜெயித்தார்)",
 )

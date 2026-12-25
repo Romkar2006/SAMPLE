@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import os
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -27,8 +29,25 @@ def create_app(db_path: str | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        yield
-        conn.close()
+        poll_task = None
+        if os.getenv("TMS_API_KEY", "").strip():
+            interval = max(15, int(os.getenv("POLL_INTERVAL_SECONDS", "60")))
+
+            async def _bg_poll() -> None:
+                while True:
+                    try:
+                        await ops_routes.sync_ndrs(limit=50, repo=repo)
+                    except Exception:
+                        pass
+                    await asyncio.sleep(interval)
+
+            poll_task = asyncio.create_task(_bg_poll())
+        try:
+            yield
+        finally:
+            if poll_task is not None:
+                poll_task.cancel()
+            conn.close()
 
     app = FastAPI(title="Dellivery NDR Rescue", version="1.0.0", lifespan=lifespan)
     app.add_middleware(

@@ -252,6 +252,8 @@ class NDROrchestrator:
             or "रद्द" in user_text
             or "வாபஸ்" in user_text
             or "ரத்து" in user_text
+            or "திருப்பி அனுப்பு" in user_text
+            or "இனி வேண்டாம்" in user_text
             or "ஆர்டர் செய்யவில்லை" in user_text
         ):
             outcome.action = GoldAction.RTO
