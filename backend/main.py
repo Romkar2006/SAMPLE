@@ -32,11 +32,13 @@ def create_app(db_path: str | None = None) -> FastAPI:
         poll_task = None
         if os.getenv("TMS_API_KEY", "").strip():
             interval = max(15, int(os.getenv("POLL_INTERVAL_SECONDS", "60")))
+            timeout_mins = max(1, int(os.getenv("NO_REPLY_TIMEOUT_MINUTES", "15")))
 
             async def _bg_poll() -> None:
                 while True:
                     try:
                         await ops_routes.sync_ndrs(limit=50, repo=repo)
+                        await ops_routes.sweep_no_reply_timeouts(repo=repo, timeout_minutes=timeout_mins)
                     except Exception:
                         pass
                     await asyncio.sleep(interval)

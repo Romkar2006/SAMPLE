@@ -8,6 +8,7 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from backend.agent.date_parser import extract_address_fields
 from backend.agent.orchestrator import NDROrchestrator
 from backend.contracts import ConvState, ExtractedOutcome, Language, NDREvent, ReasonCode
 from backend.db.repository import NDRRepository
@@ -83,7 +84,8 @@ async def send_chat_message(
     if not ndr:
         raise HTTPException(status_code=404, detail="NDR not found")
 
-    masked_user, _ = mask_pii(req.text, phone=ndr.customer.phone, address=ndr.address.line1)
+    parsed_addr = extract_address_fields(req.text)
+    masked_user, _ = mask_pii(req.text, phone=ndr.customer.phone, address=parsed_addr.get("line1") or ndr.address.line1)
     repo.add_message(conv_id, "customer", masked_user)
 
     if repo.is_opted_out(awb) or conv["state"] == ConvState.OPTED_OUT.value:
@@ -102,7 +104,12 @@ async def send_chat_message(
         wb = WriteBackService(tms_client=tms, repo=repo)
         return await wb.is_pincode_serviceable(pin)
 
-    orchestrator = NDROrchestrator(pincode_checker=_check_pin)
+    max_cap = max(1, int(os.getenv("MAX_SLOT_CAPACITY", "30")))
+    orchestrator = NDROrchestrator(
+        pincode_checker=_check_pin,
+        slot_load_checker=repo.count_slot_bookings,
+        max_slot_capacity=max_cap,
+    )
     collected = ExtractedOutcome.model_validate_json(conv["collected_json"])
     next_turn = int(conv["turn_count"]) + 1
     result = await orchestrator.handle_turn(

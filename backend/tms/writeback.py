@@ -54,7 +54,7 @@ class WriteBackService:
             if not await self.is_pincode_serviceable(pincode):
                 raise TMSClientError(f"Pincode {pincode} is not serviceable", status_code=422)
             path = f"/v1/shipments/{safe_awb}/address"
-            marker = None
+            marker = ("address.pincode", pincode)
         elif action == GoldAction.REATTEMPT:
             path = f"/v1/shipments/{safe_awb}/reattempt"
             marker = ("reattempt_date", payload.get("date"))

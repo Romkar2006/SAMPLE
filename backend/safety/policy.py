@@ -30,6 +30,14 @@ _ABUSE_WORDS = (
     "go to hell",
     "scam",
     "fraud",
+    "fuck",
+    "fuk",
+    "fck",
+    "bitch",
+    "asshole",
+    "bastard",
+    "bullshit",
+    "shit",
     "bakwas",
     "pagal",
     "bewakoof",
@@ -38,6 +46,11 @@ _ABUSE_WORDS = (
     "dimaag mat khao",
     "chutiya",
     "harami",
+    "madarchod",
+    "behenchod",
+    "gandu",
+    "kamina",
+    "bsdk",
     "बकवास",
     "बेकार",
     "परेशान मत करो",
@@ -65,7 +78,8 @@ _NEGATION_PATTERNS = (
 )
 
 _PROMISE_ASK_PATTERNS = (
-    r"\b(discount|refund|cashback|free\s+delivery|waive|off|coupon|compensation)\b",
+    r"\b(discount|refund|cashback|free\s+delivery|waive|coupon|compensation)\b",
+    r"\b\d+\s*%?\s*off\b",
     r"\b(chhoot|maaf|paisa\s+wapas)\b",
     r"(छूट|रिफंड|पैसे?\s*वापस|फ्री\s*डिलीवरी)",
     r"(தள்ளுபடி|பணம்\s*திருப்பி|இலவச)",
@@ -113,12 +127,21 @@ def is_abusive(text: str) -> bool:
     return any(w in lower for w in _ABUSE_WORDS)
 
 
+_CONFIRM_OVERRIDE_RE = re.compile(
+    r"\b(but|not|change|instead|cancel|return|rto|wrong|galat|nahi|par|lekin|"
+    r"morning|afternoon|evening|subah|dopahar|shaam|sham|tomorrow|kal|parso|today|aaj)\b",
+    re.IGNORECASE,
+)
+
+
 def is_confirmation(text: str) -> bool:
     stripped = text.strip()
     if stripped in ("👍", "👌", "✅"):
         return True
     lower = stripped.lower()
     if len(lower) > 60:
+        return False
+    if _CONFIRM_OVERRIDE_RE.search(lower):
         return False
     return any(re.search(p, lower, re.IGNORECASE) for p in _CONFIRM_PATTERNS)
 

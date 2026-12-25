@@ -100,7 +100,7 @@ def extract_address_fields(text: str) -> dict[str, Optional[str]]:
 
     landmark: Optional[str] = None
     lm_patterns = (
-        r"(?:near|opp(?:osite)?|behind|next\s+to)\s+([^,\n]+?)(?=,|\s+(?:pincode|pin|பின்கோடு|पिनकोड)|$)",
+        r"(?:near|opp(?:osite)?|behind|next\s+to|landmark\s*[:\-]?)\s+([^,\n]+?)(?=,|\s+(?:pincode|pin|பின்கோடு|पिनकोड)|$)",
         r"([^,\n]+?)\s+(?:ke\s+paas|के\s+पास|அருகில்)(?=,|\s|$)",
     )
     for pat in lm_patterns:
@@ -124,7 +124,7 @@ def extract_address_fields(text: str) -> dict[str, Optional[str]]:
     )
     if landmark:
         cleaned = re.sub(
-            rf",?\s*(?:near|opp(?:osite)?|behind|next\s+to)?\s*{re.escape(landmark)}(?:\s+(?:ke\s+paas|के\s+पास|அருகில்))?",
+            rf",?\s*(?:near|opp(?:osite)?|behind|next\s+to|landmark\s*[:\-]?)?\s*{re.escape(landmark)}(?:\s+(?:ke\s+paas|के\s+पास|அருகில்))?",
             "",
             cleaned,
             flags=re.IGNORECASE,
@@ -132,8 +132,24 @@ def extract_address_fields(text: str) -> dict[str, Optional[str]]:
     if pincode:
         cleaned = re.sub(rf"\b{re.escape(pincode)}\b", "", cleaned)
     line1 = cleaned.strip(" .,:-") or None
+    has_addr_signal = bool(
+        line1
+        and (
+            re.search(r"\d", line1)
+            or "," in line1
+            or pincode
+            or landmark
+            or re.search(
+                r"\b(flat|house|plot|sector|block|floor|road|rd|street|st|lane|avenue|nagar|colony|"
+                r"apartments?|apt|enclave|vihar|puram|layout|cross|main|marg|gali|chowk|bazar|building|tower|wing|phase)\b",
+                line1,
+                re.IGNORECASE,
+            )
+        )
+    )
     if line1 and (
         len(line1) < 4
+        or not has_addr_signal
         or re.fullmatch(r"[\d\s,.-]+", line1)
         or re.fullmatch(r"(?:my\s+|new\s+|the\s+|is\s+|hai\s*)+", line1, re.IGNORECASE)
     ):

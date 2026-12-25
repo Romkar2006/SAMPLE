@@ -118,6 +118,15 @@ async def get_ops_metrics(repo: NDRRepository = Depends(get_repo)) -> dict[str, 
     return repo.get_metrics()
 
 
+@router.get("/ops/dispatch-plan")
+async def get_ops_dispatch_plan(
+    pincode: Optional[str] = None,
+    slot: Optional[str] = None,
+    repo: NDRRepository = Depends(get_repo),
+) -> dict[str, Any]:
+    return repo.get_dispatch_plan(pincode=pincode, slot=slot)
+
+
 @router.get("/brands/{brand}", response_model=BrandConfig)
 async def get_brand_config(brand: str, repo: NDRRepository = Depends(get_repo)) -> BrandConfig:
     return repo.get_brand_config(brand)
@@ -180,3 +189,40 @@ async def sync_ndrs(
                 if await _seed_conversation_if_missing(repo, ndr):
                     started += 1
     return {"source": "local_seed", "synced": synced, "conversations_started": started}
+
+
+async def sweep_no_reply_timeouts(repo: NDRRepository, timeout_minutes: int = 15) -> dict[str, int]:
+    """Send max 1 reminder (plus voice fallback) or escalate stale silent conversations to Ops."""
+    stale = repo.list_stale_no_reply_conversations(timeout_minutes=timeout_minutes)
+    reminded = 0
+    escalated = 0
+    orchestrator = NDROrchestrator()
+    for conv in stale:
+        ndr = repo.get_ndr(conv["awb"])
+        if not ndr:
+            continue
+        state = ConvState(conv["state"])
+        res = await orchestrator.handle_no_reply_timeout(
+            ndr,
+            state,
+            brand_config=repo.get_brand_config(ndr.brand),
+        )
+        repo.add_message(conv["id"], "agent", res.reply_text)
+        repo.update_conversation_state(
+            conv_id=conv["id"],
+            state=res.state,
+            handoff_reason=res.handoff_reason,
+            handoff_summary=res.handoff_summary,
+        )
+        if res.state == ConvState.REMINDER_SENT:
+            reminded += 1
+            repo.add_shipment_event(ndr.awb, "REMINDER_SENT", "1st no-reply reminder sent")
+        elif res.state == ConvState.HANDED_TO_OPS:
+            escalated += 1
+            repo.add_shipment_event(
+                ndr.awb,
+                "OUTBOUND_VOICE_CALL",
+                f"Automated voice call fallback triggered for {ndr.awb} after no reply to reminder",
+            )
+            repo.add_shipment_event(ndr.awb, "OPS_HANDOFF", res.handoff_reason or "voice_fallback_and_ops_handoff")
+    return {"reminded": reminded, "escalated": escalated}

@@ -7,6 +7,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException
 
+from backend.agent.date_parser import extract_address_fields
 from backend.agent.orchestrator import NDROrchestrator
 from backend.contracts import (
     ConvState,
@@ -90,7 +91,8 @@ async def post_eval_message(
     if not ndr:
         raise HTTPException(status_code=404, detail="NDR event not found")
 
-    masked_user, _ = mask_pii(req.text, phone=ndr.customer.phone, address=ndr.address.line1)
+    parsed_addr = extract_address_fields(req.text)
+    masked_user, _ = mask_pii(req.text, phone=ndr.customer.phone, address=parsed_addr.get("line1") or ndr.address.line1)
     repo.add_message(conv_id, "customer", masked_user)
 
     if repo.is_opted_out(awb) or conv["state"] == ConvState.OPTED_OUT.value:

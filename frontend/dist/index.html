@@ -64,6 +64,10 @@
           class="px-3 py-1.5 rounded-md text-xs font-medium transition-colors text-slate-600 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600">
           WhatsApp Simulator
         </button>
+        <button role="tab" aria-selected="false" id="tab-dispatch" onclick="switchTab('dispatch')"
+          class="px-3 py-1.5 rounded-md text-xs font-medium transition-colors text-slate-600 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600">
+          Rider Run-Sheet
+        </button>
         <button role="tab" aria-selected="false" id="tab-brands" onclick="switchTab('brands')"
           class="px-3 py-1.5 rounded-md text-xs font-medium transition-colors text-slate-600 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600">
           Brand Rules
@@ -283,7 +287,45 @@
       </section>
     </main>
 
-    <!-- VIEW 3: BRAND RULES (G2) -->
+    <!-- VIEW 3: RIDER RUN-SHEET (TOMORROW'S DISPATCH PLAN) -->
+    <main id="view-dispatch" class="hidden bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h2 class="text-sm font-semibold text-slate-900">Tomorrow's Dispatch Plan — Rider Run-Sheet</h2>
+          <p class="text-xs text-slate-500 mt-0.5">Rescued orders micro-clustered by Pincode → Slot → Priority (P0 Attempt #2 first) → Landmark.</p>
+        </div>
+        <div class="flex flex-wrap items-center gap-2">
+          <span id="dp-p0" class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">P0: 0</span>
+          <span id="dp-p1" class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">P1: 0</span>
+          <span id="dp-p2" class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">P2: 0</span>
+          <input id="dp-pincode" type="text" placeholder="Filter Pincode (e.g. 560038)" oninput="loadDispatchPlan()"
+            class="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs w-44" />
+          <select id="dp-slot" onchange="loadDispatchPlan()" class="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs">
+            <option value="">All Slots</option>
+            <option value="morning">Morning</option>
+            <option value="afternoon">Afternoon</option>
+            <option value="evening">Evening</option>
+          </select>
+        </div>
+      </div>
+      <div class="overflow-x-auto border border-slate-200 rounded-lg">
+        <table class="w-full text-left text-xs">
+          <thead class="bg-slate-50 text-slate-600 border-b border-slate-200">
+            <tr>
+              <th class="px-3 py-2 font-semibold">Priority</th>
+              <th class="px-3 py-2 font-semibold">Pincode / Landmark</th>
+              <th class="px-3 py-2 font-semibold">Slot & Date</th>
+              <th class="px-3 py-2 font-semibold">AWB / Brand</th>
+              <th class="px-3 py-2 font-semibold">COD / Mode</th>
+              <th class="px-3 py-2 font-semibold">TMS Rider Tag</th>
+            </tr>
+          </thead>
+          <tbody id="dp-tbody" class="divide-y divide-slate-100"></tbody>
+        </table>
+      </div>
+    </main>
+
+    <!-- VIEW 4: BRAND RULES (G2) -->
     <main id="view-brands" class="hidden max-w-2xl bg-white border border-slate-200 rounded-xl p-5 space-y-4">
       <div>
         <h2 class="text-sm font-semibold text-slate-900">Per-Brand Configuration (G2)</h2>
@@ -296,6 +338,25 @@
       <div>
         <label for="brand-tone" class="block text-xs font-medium text-slate-700">Brand Tone</label>
         <input id="brand-tone" value="polite, empathetic, concise" class="w-full mt-1 bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs" />
+      </div>
+      <div>
+        <span class="block text-xs font-medium text-slate-700 mb-1.5">Allowed Actions</span>
+        <div class="flex flex-wrap gap-3 text-xs text-slate-700">
+          <label class="inline-flex items-center gap-1.5"><input type="checkbox" name="brand-action" value="reattempt" checked /> Re-attempt</label>
+          <label class="inline-flex items-center gap-1.5"><input type="checkbox" name="brand-action" value="address_update" checked /> Address Update</label>
+          <label class="inline-flex items-center gap-1.5"><input type="checkbox" name="brand-action" value="prepaid" checked /> Prepaid Switch</label>
+          <label class="inline-flex items-center gap-1.5"><input type="checkbox" name="brand-action" value="rto" checked /> RTO</label>
+          <label class="inline-flex items-center gap-1.5"><input type="checkbox" name="brand-action" value="opt_out" checked /> STOP Opt-Out</label>
+        </div>
+      </div>
+      <div>
+        <span class="block text-xs font-medium text-slate-700 mb-1.5">Allowed Languages</span>
+        <div class="flex flex-wrap gap-3 text-xs text-slate-700">
+          <label class="inline-flex items-center gap-1.5"><input type="checkbox" name="brand-lang" value="en" checked /> English</label>
+          <label class="inline-flex items-center gap-1.5"><input type="checkbox" name="brand-lang" value="hi" checked /> Hindi (हिन्दी)</label>
+          <label class="inline-flex items-center gap-1.5"><input type="checkbox" name="brand-lang" value="hinglish" checked /> Hinglish</label>
+          <label class="inline-flex items-center gap-1.5"><input type="checkbox" name="brand-lang" value="ta" checked /> Tamil (தமிழ்)</label>
+        </div>
       </div>
       <div class="flex items-center justify-between pt-2">
         <span id="brand-save-msg" class="text-xs text-emerald-700 font-medium"></span>
@@ -326,7 +387,7 @@
     }
 
     function switchTab(tab) {
-      ['ops', 'sim', 'brands'].forEach(t => {
+      ['ops', 'sim', 'dispatch', 'brands'].forEach(t => {
         const view = document.getElementById('view-' + t);
         const btn = document.getElementById('tab-' + t);
         const active = t === tab;
@@ -338,6 +399,8 @@
           : 'px-3 py-1.5 rounded-md text-xs font-medium transition-colors text-slate-600 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600';
       });
       if (tab === 'ops') { loadMetrics(); loadConversations(); }
+      if (tab === 'dispatch') { loadDispatchPlan(); }
+      if (tab === 'brands') { loadBrandConfig(); }
       if (tab === 'brands') { loadBrandConfig(); }
     }
 
@@ -553,18 +616,72 @@
       const res = await fetch('/api/brands/' + encodeURIComponent(b));
       const cfg = await res.json();
       document.getElementById('brand-tone').value = cfg.tone || '';
+      const actions = new Set(cfg.allowed_actions || ['reattempt', 'address_update', 'prepaid', 'rto', 'opt_out']);
+      document.querySelectorAll('input[name="brand-action"]').forEach(el => { el.checked = actions.has(el.value); });
+      const langs = new Set(cfg.languages || ['en', 'hi', 'hinglish', 'ta']);
+      document.querySelectorAll('input[name="brand-lang"]').forEach(el => { el.checked = langs.has(el.value); });
       document.getElementById('brand-save-msg').textContent = '';
     }
 
     async function saveBrandConfig() {
       const b = document.getElementById('brand-name').value.trim() || 'Wakefit';
       const tone = document.getElementById('brand-tone').value.trim();
+      const allowed_actions = Array.from(document.querySelectorAll('input[name="brand-action"]:checked')).map(el => el.value);
+      const languages = Array.from(document.querySelectorAll('input[name="brand-lang"]:checked')).map(el => el.value);
       await fetch('/api/brands/' + encodeURIComponent(b), {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ brand: b, tone })
+        body: JSON.stringify({ brand: b, tone, allowed_actions, languages })
       });
       document.getElementById('brand-save-msg').textContent = `Saved rules for ${b}`;
+    }
+
+    async function loadDispatchPlan() {
+      const pin = document.getElementById('dp-pincode').value.trim();
+      const slot = document.getElementById('dp-slot').value;
+      const params = new URLSearchParams();
+      if (pin) params.set('pincode', pin);
+      if (slot) params.set('slot', slot);
+      const res = await fetch('/api/ops/dispatch-plan?' + params.toString());
+      const data = await res.json();
+      const s = data.summary || {};
+      document.getElementById('dp-p0').textContent = `P0: ${s.p0_count || 0}`;
+      document.getElementById('dp-p1').textContent = `P1: ${s.p1_count || 0}`;
+      document.getElementById('dp-p2').textContent = `P2: ${s.p2_count || 0}`;
+      const tbody = document.getElementById('dp-tbody');
+      if (!data.items || !data.items.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="px-3 py-6 text-center text-slate-400">No rescued shipments match these filters yet.</td></tr>';
+        return;
+      }
+      const tierCls = {
+        P0: 'bg-rose-50 text-rose-700 border-rose-200',
+        P1: 'bg-amber-50 text-amber-800 border-amber-200',
+        P2: 'bg-slate-100 text-slate-700 border-slate-200',
+      };
+      tbody.innerHTML = data.items.map(it => `
+        <tr class="hover:bg-slate-50">
+          <td class="px-3 py-2.5">
+            <span class="px-2 py-0.5 rounded-full text-[11px] font-semibold border ${tierCls[it.priority_tier] || tierCls.P2}">${escapeHtml(it.priority_tier)} (${it.priority_score})</span>
+            <div class="text-[10px] text-slate-500 mt-0.5">Attempt #${it.attempt_number}</div>
+          </td>
+          <td class="px-3 py-2.5">
+            <div class="font-mono font-semibold text-slate-900">${escapeHtml(it.pincode)}</div>
+            <div class="text-[11px] text-slate-600">${escapeHtml(it.landmark ? 'Near ' + it.landmark : it.address)}</div>
+          </td>
+          <td class="px-3 py-2.5">
+            <div class="font-medium capitalize text-slate-900">${escapeHtml(it.slot)}</div>
+            <div class="text-[11px] text-slate-500">${escapeHtml(it.date)}</div>
+          </td>
+          <td class="px-3 py-2.5">
+            <div class="font-mono text-slate-900">${escapeHtml(it.awb)}</div>
+            <div class="text-[11px] text-slate-500">${escapeHtml(it.brand)} • ${escapeHtml(it.customer_name)}</div>
+          </td>
+          <td class="px-3 py-2.5 tabular-nums">
+            ${it.action === 'prepaid' ? '<span class="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 font-medium">Prepaid ₹0</span>' : `<span class="font-semibold text-slate-900">COD ₹${Math.round(it.cod_amount)}</span>`}
+          </td>
+          <td class="px-3 py-2.5 font-mono text-[11px] text-teal-800">${escapeHtml(it.dispatch_tag)}</td>
+        </tr>
+      `).join('');
     }
 
     loadMetrics();

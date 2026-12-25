@@ -69,21 +69,39 @@ def normalize_tms_ndr(raw: dict[str, Any]) -> NDREvent:
         state=addr_raw.get("state"),
         pincode=str(addr_raw.get("pincode", "")),
     )
+    try:
+        rc = ReasonCode(str(raw.get("reason_code", "")).strip())
+    except ValueError:
+        rc = ReasonCode.CUSTOMER_NOT_REACHABLE
+
+    def _safe_int(val: Any, default: int = 1) -> int:
+        try:
+            return int(val) if val is not None else default
+        except (TypeError, ValueError):
+            return default
+
+    def _safe_float(val: Any, default: float = 0.0) -> float:
+        try:
+            return float(val) if val is not None else default
+        except (TypeError, ValueError):
+            return default
+
     items = [
         ItemInfo(
             name=str(it.get("name", "")),
             sku=it.get("sku"),
-            quantity=int(it.get("quantity") or it.get("qty") or 1),
-            price=float(it.get("price") or 0.0),
+            quantity=_safe_int(it.get("quantity") or it.get("qty"), 1),
+            price=_safe_float(it.get("price"), 0.0),
         )
         for it in items_raw
+        if isinstance(it, dict)
     ]
     return NDREvent(
         awb=str(raw.get("awb", "")),
         brand=str(raw.get("brand", "")),
-        reason_code=ReasonCode(raw["reason_code"]),
-        attempt_number=int(raw.get("attempt_number") or raw.get("attempt_no") or 1),
-        cod_amount=float(raw.get("cod_amount") or 0.0),
+        reason_code=rc,
+        attempt_number=_safe_int(raw.get("attempt_number") or raw.get("attempt_no"), 1),
+        cod_amount=_safe_float(raw.get("cod_amount"), 0.0),
         is_cod=str(raw.get("payment_mode", "COD")).upper() == "COD" if "payment_mode" in raw else bool(raw.get("is_cod", True)),
         customer=customer,
         address=address,
@@ -208,7 +226,13 @@ class TMSClient:
         if not verify_marker:
             return False
         field, expected = verify_marker
-        return shipment.get(field) == expected
+        val: Any = shipment
+        for part in field.split("."):
+            if isinstance(val, dict):
+                val = val.get(part)
+            else:
+                return False
+        return val == expected
 
     async def get_ndr_page(self, status: str = "open", page: int = 1, per_page: int = 50) -> dict[str, Any]:
         return await self._request("GET", "/v1/ndr", params={"status": status, "page": page, "per_page": per_page})

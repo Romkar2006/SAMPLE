@@ -11,7 +11,8 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Optional
 
-from backend.contracts import BrandConfig, ConvState, ExtractedOutcome, Language, NDREvent
+from backend.agent.dispatch import compute_dispatch_priority, format_dispatch_note
+from backend.contracts import BrandConfig, ConvState, ExtractedOutcome, GoldAction, Language, NDREvent
 
 
 class NDRRepository:
@@ -86,6 +87,26 @@ class NDRRepository:
     def has_conversation_for_awb(self, awb: str) -> bool:
         row = self.conn.execute("SELECT 1 FROM conversations WHERE awb = ? LIMIT 1", (awb,)).fetchone()
         return row is not None
+
+    def list_stale_no_reply_conversations(self, timeout_minutes: int = 15) -> list[dict[str, Any]]:
+        modifier = f"-{max(0, int(timeout_minutes))} minutes"
+        with self._lock:
+            rows = self.conn.execute(
+                """
+                SELECT c.*
+                FROM conversations c
+                LEFT JOIN (
+                    SELECT conversation_id, MAX(created_at) AS last_msg_at
+                    FROM messages
+                    GROUP BY conversation_id
+                ) m ON c.id = m.conversation_id
+                WHERE c.human_takeover = 0
+                  AND c.state IN ('CONTACTED', 'REMINDER_SENT')
+                  AND COALESCE(m.last_msg_at, c.created_at) <= datetime('now', ?)
+                """,
+                (modifier,),
+            ).fetchall()
+        return [dict(r) for r in rows]
 
     def update_conversation_state(
         self,
@@ -205,14 +226,15 @@ class NDRRepository:
         return row is not None
 
     def record_llm_cost(self, conv_id: str, prompt_tokens: int, completion_tokens: int, cost_inr: float) -> None:
-        self.conn.execute(
-            """
-            INSERT INTO llm_usage_costs (conversation_id, prompt_tokens, completion_tokens, cost_inr)
-            VALUES (?, ?, ?, ?)
-            """,
-            (conv_id, prompt_tokens, completion_tokens, cost_inr),
-        )
-        self.conn.commit()
+        with self._lock:
+            self.conn.execute(
+                """
+                INSERT INTO llm_usage_costs (conversation_id, prompt_tokens, completion_tokens, cost_inr)
+                VALUES (?, ?, ?, ?)
+                """,
+                (conv_id, prompt_tokens, completion_tokens, cost_inr),
+            )
+            self.conn.commit()
 
     def list_conversations(
         self,
@@ -250,6 +272,104 @@ class NDRRepository:
             d.pop("tms_api_key_ref", None)
             items.append(d)
         return items
+
+    def count_slot_bookings(self, pincode: str, date_str: str, slot: str) -> int:
+        with self._lock:
+            rows = self.conn.execute(
+                """
+                SELECT c.collected_json, n.payload_json
+                FROM conversations c
+                JOIN ndr_events n ON c.awb = n.awb
+                WHERE c.state = 'RESOLVED' AND c.outcome_action = 'reattempt'
+                """
+            ).fetchall()
+        count = 0
+        for r in rows:
+            try:
+                out = ExtractedOutcome.model_validate_json(r["collected_json"])
+                ndr = NDREvent.model_validate_json(r["payload_json"])
+                eff_pin = out.pincode or ndr.address.pincode
+                if eff_pin == pincode and out.date_str == date_str and out.slot and out.slot.value == slot:
+                    count += 1
+            except Exception:
+                continue
+        return count
+
+    def get_dispatch_plan(self, pincode: Optional[str] = None, slot: Optional[str] = None) -> dict[str, Any]:
+        """Group next-day rescued shipments by Pincode -> Slot -> Priority (P0/P1/P2) -> Landmark."""
+        with self._lock:
+            rows = self.conn.execute(
+                """
+                SELECT c.id AS conversation_id, c.awb, c.brand, c.outcome_action, c.collected_json, n.payload_json
+                FROM conversations c
+                JOIN ndr_events n ON c.awb = n.awb
+                WHERE c.state = 'RESOLVED'
+                  AND c.outcome_action IN ('reattempt', 'address_update', 'prepaid')
+                """
+            ).fetchall()
+
+        slot_order = {"morning": 0, "afternoon": 1, "evening": 2, "unscheduled": 3}
+        tier_order = {"P0": 0, "P1": 1, "P2": 2}
+        items: list[dict[str, Any]] = []
+
+        for r in rows:
+            try:
+                out = ExtractedOutcome.model_validate_json(r["collected_json"])
+                ndr = NDREvent.model_validate_json(r["payload_json"])
+            except Exception:
+                continue
+            eff_pin = (out.pincode or ndr.address.pincode or "").strip()
+            eff_slot = out.slot.value if out.slot else "unscheduled"
+            if pincode and pincode.strip() and eff_pin != pincode.strip():
+                continue
+            if slot and slot.strip() and eff_slot != slot.strip().lower():
+                continue
+
+            prio = compute_dispatch_priority(ndr, out)
+            landmark = (out.landmark or ndr.address.landmark or "").strip()
+            items.append(
+                {
+                    "conversation_id": r["conversation_id"],
+                    "awb": ndr.awb,
+                    "brand": ndr.brand,
+                    "customer_name": ndr.customer.name,
+                    "pincode": eff_pin or "UNKNOWN",
+                    "city": out.city or ndr.address.city,
+                    "address": out.line1 or ndr.address.line1,
+                    "landmark": landmark,
+                    "date": out.date_str or "Next Run",
+                    "slot": eff_slot,
+                    "action": r["outcome_action"],
+                    "attempt_number": ndr.attempt_number,
+                    "cod_amount": 0.0 if out.action == GoldAction.PREPAID else ndr.cod_amount,
+                    "priority_tier": prio["tier"],
+                    "priority_score": prio["score"],
+                    "priority_reasons": prio["reasons"],
+                    "dispatch_tag": format_dispatch_note(ndr, out),
+                }
+            )
+
+        items.sort(
+            key=lambda x: (
+                x["pincode"],
+                slot_order.get(x["slot"], 9),
+                tier_order.get(x["priority_tier"], 9),
+                -x["priority_score"],
+                x["landmark"],
+            )
+        )
+
+        pincodes = sorted({it["pincode"] for it in items})
+        return {
+            "summary": {
+                "total_rescued": len(items),
+                "p0_count": sum(1 for it in items if it["priority_tier"] == "P0"),
+                "p1_count": sum(1 for it in items if it["priority_tier"] == "P1"),
+                "p2_count": sum(1 for it in items if it["priority_tier"] == "P2"),
+                "pincodes": pincodes,
+            },
+            "items": items,
+        }
 
     def get_metrics(self) -> dict[str, Any]:
         total = self.conn.execute("SELECT COUNT(*) FROM conversations").fetchone()[0]
@@ -302,21 +422,22 @@ class NDRRepository:
         )
 
     def upsert_brand_config(self, cfg: BrandConfig) -> None:
-        self.conn.execute(
-            """
-            INSERT INTO brand_configs (brand, tone, allowed_actions_json, languages_json)
-            VALUES (?, ?, ?, ?)
-            ON CONFLICT(brand) DO UPDATE SET
-                tone=excluded.tone,
-                allowed_actions_json=excluded.allowed_actions_json,
-                languages_json=excluded.languages_json,
-                updated_at=datetime('now')
-            """,
-            (
-                cfg.brand,
-                cfg.tone,
-                json.dumps([a.value for a in cfg.allowed_actions]),
-                json.dumps([l.value for l in cfg.languages]),
-            ),
-        )
-        self.conn.commit()
+        with self._lock:
+            self.conn.execute(
+                """
+                INSERT INTO brand_configs (brand, tone, allowed_actions_json, languages_json)
+                VALUES (?, ?, ?, ?)
+                ON CONFLICT(brand) DO UPDATE SET
+                    tone=excluded.tone,
+                    allowed_actions_json=excluded.allowed_actions_json,
+                    languages_json=excluded.languages_json,
+                    updated_at=datetime('now')
+                """,
+                (
+                    cfg.brand,
+                    cfg.tone,
+                    json.dumps([a.value for a in cfg.allowed_actions]),
+                    json.dumps([l.value for l in cfg.languages]),
+                ),
+            )
+            self.conn.commit()
