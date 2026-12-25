@@ -24,6 +24,7 @@ from backend.safety.policy import (
     is_abusive,
     is_asking_for_promise,
     is_confirmation,
+    is_negation,
     is_off_topic,
     is_stop_opt_out,
     sanitize_reply,
@@ -232,7 +233,34 @@ class NDROrchestrator:
                 write_payload=payload,
             )
 
+        if state == ConvState.AWAITING_CONFIRM and is_negation(user_text):
+            outcome.needs_confirmation = False
+            return AgentTurnResult(
+                reply_text=_msg(
+                    lang,
+                    "No problem! Please tell me what you would like to change (new date/slot, address, or cancel).",
+                    "कोई बात नहीं! कृपया बताएं कि आप क्या बदलना चाहते हैं (तारीख/स्लॉट, पता, या ऑर्डर रद्द)?",
+                    "Koi baat nahi! Kripya batayein aap kya change karna chahte hain (date/slot, address, ya cancel)?",
+                    "பரவாயில்லை! என்ன மாற்ற வேண்டும் என்று சொல்லுங்கள் (தேதி/நேரம், முகவரி, அல்லது ரத்து)?",
+                ),
+                state=ConvState.COLLECTING,
+                extracted=outcome,
+            )
+
         lower = user_text.lower()
+
+        if re.search(r"\b(brother|sister|wife|husband|family|friend)\s+ordered\b", lower) and not re.search(r"\b(cancel|return|rto)\b", lower):
+            return AgentTurnResult(
+                reply_text=_msg(
+                    lang,
+                    f"Got it—since a family member placed the order ({ndr.awb}), would you like to schedule a delivery slot (morning/afternoon/evening)?",
+                    f"समझ गया—यदि परिवार के सदस्य ने ऑर्डर किया था ({ndr.awb}), तो कृपया डिलीवरी का स्लॉट बताएं।",
+                    f"Samajh gaya—agar family member ne order kiya tha ({ndr.awb}), toh kya aap delivery slot (morning/afternoon/evening) schedule karna chahenge?",
+                    f"புரிந்தது—குடும்பத்தினர் ஆர்டர் செய்திருந்தால் ({ndr.awb}), டெலிவரி நேரத்தைத் தேர்ந்தெடுக்கவும்.",
+                ),
+                state=ConvState.COLLECTING,
+                extracted=outcome,
+            )
 
         if re.search(r"\b(online|prepaid|upi|card|pay\s+online)\b", lower) or "ऑनलाइन" in user_text or "ஆன்லை" in user_text:
             outcome.action = GoldAction.PREPAID
@@ -367,12 +395,17 @@ class NDROrchestrator:
             return AgentTurnResult(reply_text=confirm_q, state=ConvState.AWAITING_CONFIRM, extracted=outcome)
 
         fallback = _opener_text(ndr, lang)
+        safe_prompt_text, _ = mask_pii(
+            masked_text,
+            phone=ndr.customer.phone,
+            address=outcome.line1 or ndr.address.line1,
+        )
         reply, cost, pt, ct = await self.llm.generate_reply(
             system_prompt=(
                 f"You are a polite Dellivery NDR assistant. Reply in {lang.value}. "
                 "Never promise discounts, refunds, or free delivery. Ask only for missing delivery details."
             ),
-            user_prompt=f"Reason={ndr.reason_code.value}. Customer said: {masked_text}",
+            user_prompt=f"Reason={ndr.reason_code.value}. Customer said: {safe_prompt_text}",
             fallback_text=fallback,
         )
         reply = sanitize_reply(reply, lang)

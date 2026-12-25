@@ -29,3 +29,14 @@ class TokenBucketRateLimiter:
                     return
                 wait_seconds = (1.0 - self.tokens) / self.refill_rate
             await asyncio.sleep(min(wait_seconds, 2.0))
+
+
+_SHARED_LIMITERS: dict[str, TokenBucketRateLimiter] = {}
+
+
+def get_shared_rate_limiter(api_key: str, max_per_minute: int = 28) -> TokenBucketRateLimiter:
+    """Return a shared TokenBucketRateLimiter per TMS API key across concurrent requests."""
+    key = api_key or "__default__"
+    if key not in _SHARED_LIMITERS:
+        _SHARED_LIMITERS[key] = TokenBucketRateLimiter(max_per_minute=max_per_minute)
+    return _SHARED_LIMITERS[key]

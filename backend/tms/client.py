@@ -9,7 +9,7 @@ from typing import Any, Optional
 import httpx
 
 from backend.contracts import AddressInfo, CustomerInfo, ItemInfo, Language, NDREvent, ReasonCode
-from backend.tms.rate_limiter import TokenBucketRateLimiter
+from backend.tms.rate_limiter import TokenBucketRateLimiter, get_shared_rate_limiter
 
 
 class TMSClientError(Exception):
@@ -88,7 +88,7 @@ class TMSClient:
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
-        self.rate_limiter = rate_limiter or TokenBucketRateLimiter(max_per_minute=28)
+        self.rate_limiter = rate_limiter or get_shared_rate_limiter(api_key, max_per_minute=28)
         self._external_client = http_client
         self.max_retries = max_retries
         self.base_backoff = base_backoff

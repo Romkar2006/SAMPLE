@@ -64,3 +64,41 @@ async def test_stop_opt_out_and_confirmation_before_write():
     assert res2.state == ConvState.RESOLVED
     assert res2.should_write_tms is True
     assert res2.write_payload["slot"] == "morning"
+
+
+@pytest.mark.asyncio
+async def test_edge_cases_emoji_negation_pincode_preserve_and_weekday():
+    # 1. Weekday parsing ("Wednesday morning" from Monday -> day_offset 2)
+    mon = datetime(2026, 12, 21, 10, 0, tzinfo=IST)
+    parsed = parse_reattempt_request("Wednesday morning please", now_ist=mon)
+    assert parsed["day_offset"] == 2
+    assert parsed["slot"].value == "morning"
+
+    # 2. Negation at AWAITING_CONFIRM resets confirmation without writing TMS
+    ndr = NDREvent(
+        awb="DLV_EDGE_1",
+        brand="Wakefit",
+        reason_code=ReasonCode.ADDRESS_ISSUE,
+        customer={"name": "Ravi", "phone": "9876543210", "language": Language.EN},
+        address={"line1": "Old St", "city": "Bengaluru", "pincode": "560001"},
+    )
+    orch = NDROrchestrator()
+    r1 = await orch.handle_turn(ndr, ConvState.CONTACTED, ExtractedOutcome(), [], "Flat 302, Shanti Apartments, near SBI ATM, pincode 56003")
+    assert r1.state == ConvState.COLLECTING
+    assert r1.extracted.line1 == "Flat 302, Shanti Apartments"
+
+    # 3. Pincode-only follow-up ("My new pincode is 560038") must NOT overwrite line1!
+    r2 = await orch.handle_turn(ndr, r1.state, r1.extracted, [], "My new pincode is 560038")
+    assert r2.state == ConvState.AWAITING_CONFIRM
+    assert r2.extracted.line1 == "Flat 302, Shanti Apartments"
+    assert r2.extracted.pincode == "560038"
+
+    # 4. Saying "No" resets confirmation cleanly
+    r3 = await orch.handle_turn(ndr, r2.state, r2.extracted, [], "No")
+    assert r3.state == ConvState.COLLECTING
+    assert r3.should_write_tms is False
+
+    # 5. Emoji confirmation ("👍") confirms and writes
+    r4 = await orch.handle_turn(ndr, ConvState.AWAITING_CONFIRM, r2.extracted, [], "👍")
+    assert r4.state == ConvState.RESOLVED
+    assert r4.should_write_tms is True

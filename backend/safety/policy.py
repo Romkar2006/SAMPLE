@@ -57,6 +57,11 @@ _CONFIRM_PATTERNS = (
     r"जी\s*हाँ",
     r"ஆம்[, ]*(சரி|பண்ணுங்க)",
     r"^சரி$",
+    r"^[\s👍👌✅]+$",
+)
+
+_NEGATION_PATTERNS = (
+    r"^\s*(no|nope|nah|nahi|wrong|galat|change|नहीं|गलत|இல்லை|தவறு)\s*[!.]*\s*$",
 )
 
 _PROMISE_ASK_PATTERNS = (
@@ -106,10 +111,18 @@ def is_abusive(text: str) -> bool:
 
 
 def is_confirmation(text: str) -> bool:
-    lower = text.strip().lower()
+    stripped = text.strip()
+    if stripped in ("👍", "👌", "✅"):
+        return True
+    lower = stripped.lower()
     if len(lower) > 60:
         return False
     return any(re.search(p, lower, re.IGNORECASE) for p in _CONFIRM_PATTERNS)
+
+
+def is_negation(text: str) -> bool:
+    lower = text.strip().lower()
+    return any(re.search(p, lower, re.IGNORECASE) for p in _NEGATION_PATTERNS)
 
 
 def is_asking_for_promise(text: str) -> bool:
