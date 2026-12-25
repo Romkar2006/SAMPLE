@@ -1,0 +1,35 @@
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Database & Local Logs
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.log
+logs/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+.vite/
+
+# OS & Editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
