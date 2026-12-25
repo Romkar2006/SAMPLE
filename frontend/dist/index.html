@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Dellivery NDR Rescue — Ops Control Tower</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen font-sans">
+  <div class="max-w-7xl mx-auto px-4 py-4">
+    <!-- Header -->
+    <header class="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-800">
+      <div>
+        <h1 class="text-xl font-bold tracking-tight text-white">Dellivery NDR Rescue <span class="text-xs font-medium bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded-full ml-2">FDE Pilot Live</span></h1>
+        <p class="text-xs text-slate-400">Multilingual WhatsApp Rescue + Idempotent TMS Gateway + Ops Control Tower</p>
+      </div>
+      <div class="flex items-center gap-2">
+        <button onclick="switchTab('ops')" id="tab-ops" class="px-3 py-1.5 rounded-lg text-sm font-medium bg-indigo-600 text-white">Ops Control Tower</button>
+        <button onclick="switchTab('sim')" id="tab-sim" class="px-3 py-1.5 rounded-lg text-sm font-medium bg-slate-800 text-slate-300 hover:bg-slate-700">WhatsApp Simulator</button>
+        <button onclick="syncNdrs()" class="px-3 py-1.5 rounded-lg text-sm font-medium bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700">Sync NDRs</button>
+      </div>
+    </header>
+
+    <!-- KPI Strip -->
+    <section class="grid grid-cols-2 md:grid-cols-6 gap-3 my-4">
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
+        <div class="text-xs text-slate-400">Contacted</div>
+        <div id="kpi-contacted" class="text-2xl font-bold mt-1">0</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
+        <div class="text-xs text-slate-400">Resolved</div>
+        <div id="kpi-resolved" class="text-2xl font-bold mt-1">0</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
+        <div class="text-xs text-slate-400">Rescued %</div>
+        <div id="kpi-rescued" class="text-2xl font-bold text-emerald-400 mt-1">0%</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
+        <div class="text-xs text-slate-400">Median TTR</div>
+        <div id="kpi-ttr" class="text-2xl font-bold mt-1">0m</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
+        <div class="text-xs text-slate-400">Est. RTO Saved</div>
+        <div id="kpi-saved" class="text-2xl font-bold text-emerald-400 mt-1">₹0</div>
+      </div>
+      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
+        <div class="text-xs text-slate-400">Cost / Rescue (&lt;₹10)</div>
+        <div id="kpi-cost" class="text-2xl font-bold text-sky-400 mt-1">₹0.00</div>
+      </div>
+    </section>
+
+    <!-- OPS CONSOLE TAB -->
+    <main id="view-ops" class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+      <!-- Left Queue -->
+      <div class="lg:col-span-4 bg-slate-900 border border-slate-800 rounded-xl p-3 flex flex-col h-[620px]">
+        <div class="flex flex-wrap gap-2 mb-3">
+          <select id="filter-status" onchange="loadConversations()" class="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs flex-1">
+            <option value="">All States</option>
+            <option value="CONTACTED">CONTACTED</option>
+            <option value="COLLECTING">COLLECTING</option>
+            <option value="AWAITING_CONFIRM">AWAITING_CONFIRM</option>
+            <option value="RESOLVED">RESOLVED</option>
+            <option value="HANDED_TO_OPS">HANDED_TO_OPS</option>
+            <option value="OPTED_OUT">OPTED_OUT</option>
+            <option value="CLOSED_POLITELY">CLOSED_POLITELY</option>
+          </select>
+          <select id="filter-lang" onchange="loadConversations()" class="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs">
+            <option value="">All Langs</option>
+            <option value="en">EN</option>
+            <option value="hinglish">Hinglish</option>
+            <option value="hi">Hindi</option>
+            <option value="ta">Tamil</option>
+          </select>
+        </div>
+        <div id="conv-list" class="overflow-y-auto space-y-2 flex-1 pr-1"></div>
+      </div>
+
+      <!-- Center Chat -->
+      <div class="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-xl p-3 flex flex-col h-[620px]">
+        <div class="flex items-center justify-between pb-2 border-b border-slate-800">
+          <div>
+            <div id="active-awb" class="font-semibold text-sm text-white">Select a conversation</div>
+            <div id="active-meta" class="text-xs text-slate-400"></div>
+          </div>
+          <button id="btn-takeover" onclick="toggleTakeover()" class="hidden px-3 py-1 rounded-lg text-xs font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30">
+            Human Takeover
+          </button>
+        </div>
+        <div id="ops-messages" class="flex-1 overflow-y-auto py-3 space-y-2"></div>
+        <form onsubmit="sendOpsReply(event)" class="pt-2 border-t border-slate-800 flex gap-2">
+          <input id="ops-reply-input" type="text" placeholder="Reply as Ops agent (auto-enables takeover)..." class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-indigo-500" />
+          <button type="submit" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-sm font-medium">Send</button>
+        </form>
+      </div>
+
+      <!-- Right Timeline -->
+      <div class="lg:col-span-3 bg-slate-900 border border-slate-800 rounded-xl p-3 flex flex-col h-[620px]">
+        <h2 class="text-sm font-semibold pb-2 border-b border-slate-800">Per-Shipment Timeline</h2>
+        <div id="timeline-list" class="flex-1 overflow-y-auto py-3 space-y-2 text-xs"></div>
+      </div>
+    </main>
+
+    <!-- SIMULATOR TAB -->
+    <main id="view-sim" class="hidden grid-cols-1 lg:grid-cols-12 gap-4">
+      <div class="lg:col-span-4 bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
+        <h2 class="text-sm font-semibold">Start WhatsApp Rescue Simulation</h2>
+        <div>
+          <label class="text-xs text-slate-400">Brand</label>
+          <input id="sim-brand" value="Wakefit" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-sm" />
+        </div>
+        <div>
+          <label class="text-xs text-slate-400">Reason Code</label>
+          <select id="sim-reason" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-sm">
+            <option value="CUSTOMER_NOT_REACHABLE">CUSTOMER_NOT_REACHABLE</option>
+            <option value="ADDRESS_ISSUE">ADDRESS_ISSUE</option>
+            <option value="COD_NOT_READY">COD_NOT_READY</option>
+            <option value="CUSTOMER_REFUSED">CUSTOMER_REFUSED</option>
+            <option value="FUTURE_DELIVERY_REQUESTED">FUTURE_DELIVERY_REQUESTED</option>
+          </select>
+        </div>
+        <div>
+          <label class="text-xs text-slate-400">Language</label>
+          <select id="sim-lang" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-sm">
+            <option value="en">English</option>
+            <option value="hinglish">Hinglish</option>
+            <option value="hi">Hindi (Devanagari)</option>
+            <option value="ta">Tamil (Script)</option>
+          </select>
+        </div>
+        <button onclick="startSim()" class="w-full py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-sm font-semibold">Start WhatsApp Chat</button>
+        <button onclick="simulateNoReply()" id="btn-noreply" class="hidden w-full py-2 rounded-lg bg-slate-800 border border-slate-700 hover:bg-slate-700 text-xs font-medium">Simulate No-Reply Timeout</button>
+      </div>
+
+      <div class="lg:col-span-8 bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col h-[540px]">
+        <div class="flex items-center justify-between pb-2 border-b border-slate-800">
+          <div class="text-sm font-semibold text-emerald-400">WhatsApp Customer View <span id="sim-state" class="ml-2 text-xs text-slate-400"></span></div>
+        </div>
+        <div id="sim-messages" class="flex-1 overflow-y-auto py-3 space-y-2"></div>
+        <form onsubmit="sendSimMessage(event)" class="pt-2 border-t border-slate-800 flex gap-2">
+          <input id="sim-input" type="text" placeholder="Type customer reply (e.g. parso subah, STOP, address...)..." class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-500" />
+          <button type="submit" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-sm font-medium">Send</button>
+        </form>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    let activeConvId = null;
+    let activeTakeover = false;
+    let simConvId = null;
+
+    function switchTab(tab) {
+      document.getElementById('view-ops').classList.toggle('hidden', tab !== 'ops');
+      document.getElementById('view-sim').classList.toggle('hidden', tab !== 'sim');
+      document.getElementById('view-sim').classList.toggle('grid', tab === 'sim');
+      document.getElementById('tab-ops').className = tab === 'ops' ? 'px-3 py-1.5 rounded-lg text-sm font-medium bg-indigo-600 text-white' : 'px-3 py-1.5 rounded-lg text-sm font-medium bg-slate-800 text-slate-300';
+      document.getElementById('tab-sim').className = tab === 'sim' ? 'px-3 py-1.5 rounded-lg text-sm font-medium bg-indigo-600 text-white' : 'px-3 py-1.5 rounded-lg text-sm font-medium bg-slate-800 text-slate-300';
+      if (tab === 'ops') { loadMetrics(); loadConversations(); }
+    }
+
+    async function loadMetrics() {
+      const res = await fetch('/api/ops/metrics');
+      const m = await res.json();
+      document.getElementById('kpi-contacted').textContent = m.contacted;
+      document.getElementById('kpi-resolved').textContent = m.resolved;
+      document.getElementById('kpi-rescued').textContent = m.rescued_pct + '%';
+      document.getElementById('kpi-ttr').textContent = m.median_ttr_minutes + 'm';
+      document.getElementById('kpi-saved').textContent = '₹' + m.rto_saved_inr;
+      document.getElementById('kpi-cost').textContent = '₹' + Number(m.cost_per_rescue_inr).toFixed(2);
+    }
+
+    async function loadConversations() {
+      const st = document.getElementById('filter-status').value;
+      const lg = document.getElementById('filter-lang').value;
+      const qs = new URLSearchParams();
+      if (st) qs.set('status', st);
+      if (lg) qs.set('language', lg);
+      const res = await fetch('/api/ops/conversations?' + qs.toString());
+      const data = await res.json();
+      const el = document.getElementById('conv-list');
+      el.innerHTML = '';
+      for (const c of data.items) {
+        const urgent = (c.attempt_number || 1) >= 2;
+        const card = document.createElement('div');
+        card.className = `p-2.5 rounded-lg border cursor-pointer ${c.id === activeConvId ? 'bg-slate-800 border-indigo-500' : 'bg-slate-950 border-slate-800 hover:border-slate-700'}`;
+        card.onclick = () => selectConversation(c.id);
+        card.innerHTML = `
+          <div class="flex justify-between items-center text-xs font-semibold">
+            <span>${c.awb} ${urgent ? '<span class="text-rose-400 ml-1">ATTEMPT #2</span>' : ''}</span>
+            <span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">${c.state}</span>
+          </div>
+          <div class="text-xs text-slate-400 mt-1">${c.brand} • ${c.reason_code} • ${c.language}</div>
+        `;
+        el.appendChild(card);
+      }
+    }
+
+    async function selectConversation(id) {
+      activeConvId = id;
+      const res = await fetch('/api/ops/conversations/' + id);
+      const data = await res.json();
+      const c = data.conversation;
+      activeTakeover = Boolean(c.human_takeover);
+      document.getElementById('active-awb').textContent = `${c.awb} (${c.brand})`;
+      document.getElementById('active-meta').textContent = `${c.reason_code} • State: ${c.state} • Outcome: ${c.outcome_action || 'pending'}`;
+      const btn = document.getElementById('btn-takeover');
+      btn.classList.remove('hidden');
+      btn.textContent = activeTakeover ? 'AI Paused (Takeover Active)' : 'Human Takeover';
+
+      const msgBox = document.getElementById('ops-messages');
+      msgBox.innerHTML = '';
+      for (const m of data.messages) {
+        const isCust = m.sender === 'customer';
+        const div = document.createElement('div');
+        div.className = `flex ${isCust ? 'justify-start' : 'justify-end'}`;
+        div.innerHTML = `<div class="max-w-[80%] rounded-xl px-3 py-2 text-xs ${isCust ? 'bg-slate-800 text-slate-100' : m.sender === 'ops_human' ? 'bg-amber-600/30 border border-amber-500/40' : 'bg-indigo-600 text-white'}"><div class="text-[10px] opacity-70 mb-0.5">${m.sender}</div>${m.text_masked}</div>`;
+        msgBox.appendChild(div);
+      }
+
+      const tl = document.getElementById('timeline-list');
+      tl.innerHTML = '';
+      for (const ev of data.timeline) {
+        const item = document.createElement('div');
+        item.className = 'p-2 rounded bg-slate-950 border border-slate-800';
+        item.innerHTML = `<div class="font-semibold text-indigo-300">${ev.event_type}</div><div class="text-slate-400 mt-0.5">${ev.detail}</div>`;
+        tl.appendChild(item);
+      }
+      loadConversations();
+    }
+
+    async function toggleTakeover() {
+      if (!activeConvId) return;
+      await fetch(`/api/ops/conversations/${activeConvId}/takeover?active=${!activeTakeover}`, { method: 'POST' });
+      await selectConversation(activeConvId);
+    }
+
+    async function sendOpsReply(e) {
+      e.preventDefault();
+      if (!activeConvId) return;
+      const input = document.getElementById('ops-reply-input');
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = '';
+      await fetch(`/api/ops/conversations/${activeConvId}/reply`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text })
+      });
+      await selectConversation(activeConvId);
+    }
+
+    async function syncNdrs() {
+      await fetch('/api/ndr/sync', { method: 'POST' });
+      loadMetrics();
+      loadConversations();
+    }
+
+    async function startSim() {
+      const res = await fetch('/api/chat/start', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          brand: document.getElementById('sim-brand').value,
+          reason_code: document.getElementById('sim-reason').value,
+          language: document.getElementById('sim-lang').value,
+        })
+      });
+      const data = await res.json();
+      simConvId = data.conversation_id;
+      document.getElementById('btn-noreply').classList.remove('hidden');
+      document.getElementById('sim-messages').innerHTML = '';
+      appendSimMsg('agent', data.messages[0].text);
+      document.getElementById('sim-state').textContent = 'State: CONTACTED';
+    }
+
+    async function sendSimMessage(e) {
+      e.preventDefault();
+      if (!simConvId) return;
+      const input = document.getElementById('sim-input');
+      const text = input.value.trim();
+      if (!text) return;
+      input.value = '';
+      appendSimMsg('customer', text);
+      const res = await fetch(`/api/chat/${simConvId}/message`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ text })
+      });
+      const data = await res.json();
+      document.getElementById('sim-state').textContent = 'State: ' + data.state;
+      for (const m of data.messages) appendSimMsg('agent', m.text);
+    }
+
+    async function simulateNoReply() {
+      if (!simConvId) return;
+      const res = await fetch(`/api/chat/${simConvId}/simulate-no-reply`, { method: 'POST' });
+      const data = await res.json();
+      document.getElementById('sim-state').textContent = 'State: ' + data.state;
+      for (const m of data.messages) appendSimMsg('agent', m.text);
+    }
+
+    function appendSimMsg(sender, text) {
+      const box = document.getElementById('sim-messages');
+      const isCust = sender === 'customer';
+      const div = document.createElement('div');
+      div.className = `flex ${isCust ? 'justify-end' : 'justify-start'}`;
+      div.innerHTML = `<div class="max-w-[80%] rounded-xl px-3 py-2 text-sm ${isCust ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-100'}">${text}</div>`;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    loadMetrics();
+    loadConversations();
+  </script>
+</body>
+</html>
