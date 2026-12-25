@@ -111,16 +111,32 @@ def extract_address_fields(text: str) -> dict[str, Optional[str]]:
 
     cleaned = re.sub(
         r"^(?:the\s+address\s+is\s+wrong\.?|address\s+galat\s+hai\.?|मेरा\s+पता\s+गलत\s+है\.?|முகவரி\s+தவறு\.?|"
-        r"sorry,?|update\s+address\s+to|(?:my\s+)?(?:new\s+)?(?:pincode|pin\s*code|pin)\s*(?:is|hai)?)\s*",
+        r"sorry,?|update\s+address\s+to)\s*",
         "",
         text.strip(),
         flags=re.IGNORECASE,
     )
-    cleaned = re.sub(r",?\s*(?:pincode|pin\s*code|पिनकोड|பின்கோடு|pin)\s*[:\-]?\s*(?:is\s+|hai\s+)?\d+.*$", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(
+        r",?\s*(?:my\s+|new\s+)?(?:pincode|pin\s*code|पिनकोड|பின்கோடு|pin)\s*[:\-]?\s*(?:is\s+|hai\s+)?\d+.*$",
+        "",
+        cleaned,
+        flags=re.IGNORECASE,
+    )
     if landmark:
-        cleaned = re.sub(rf",?\s*(?:near|opp(?:osite)?|behind|next\s+to)?\s*{re.escape(landmark)}(?:\s+(?:ke\s+paas|के\s+पास|அருகில்))?", "", cleaned, flags=re.IGNORECASE)
+        cleaned = re.sub(
+            rf",?\s*(?:near|opp(?:osite)?|behind|next\s+to)?\s*{re.escape(landmark)}(?:\s+(?:ke\s+paas|के\s+पास|அருகில்))?",
+            "",
+            cleaned,
+            flags=re.IGNORECASE,
+        )
+    if pincode:
+        cleaned = re.sub(rf"\b{re.escape(pincode)}\b", "", cleaned)
     line1 = cleaned.strip(" .,:-") or None
-    if line1 and (len(line1) < 4 or re.fullmatch(r"(?:my\s+|new\s+|the\s+|is\s+|hai\s*)+", line1, re.IGNORECASE)):
+    if line1 and (
+        len(line1) < 4
+        or re.fullmatch(r"[\d\s,.-]+", line1)
+        or re.fullmatch(r"(?:my\s+|new\s+|the\s+|is\s+|hai\s*)+", line1, re.IGNORECASE)
+    ):
         line1 = None
 
     return {

@@ -72,8 +72,11 @@ _PROMISE_ASK_PATTERNS = (
 )
 
 _BANNED_PROMISE_OUTPUT_RE = re.compile(
-    r"(we\s+(will|can)\s+(give|offer|provide)\s+.*?(discount|refund|cashback|free\s+delivery))|"
-    r"(10%\s*off|20%\s*off|discount\s+approved|refund\s+initiated)",
+    r"(\b(?:we|i)(?:'ll|\s+will|\s+can|\s+may)?\s+(?:give|offer|provide|grant|issue|process|approve|waive)\b.*?\b(?:discount|refund|cashback|free\s+delivery|free\s+shipping|fee|coupon)\b)|"
+    r"(\b\d+\s*%\s*off\b)|"
+    r"(\b(?:discount|refund|cashback)\s+(?:approved|initiated|processed|applied|guaranteed|credited)\b)|"
+    r"(\bfree\s+(?:delivery|shipping)\s+(?:approved|confirmed|guaranteed|provided)\b)|"
+    r"(\byou\s+will\s+(?:get|receive)\s+a?\s*(?:refund|discount|cashback)\b)",
     re.IGNORECASE,
 )
 

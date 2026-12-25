@@ -8,7 +8,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from dotenv import load_dotenv
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
@@ -50,12 +50,15 @@ def create_app(db_path: str | None = None) -> FastAPI:
             conn.close()
 
     app = FastAPI(title="Dellivery NDR Rescue", version="1.0.0", lifespan=lifespan)
+    raw_origins = os.getenv("CORS_ALLOW_ORIGINS", "http://localhost:8000,http://127.0.0.1:8000")
+    allow_origins = [o.strip() for o in raw_origins.split(",") if o.strip()] or ["http://localhost:8000"]
+    allow_credentials = "*" not in allow_origins
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
+        allow_origins=allow_origins,
+        allow_credentials=allow_credentials,
+        allow_methods=["GET", "POST", "PUT", "OPTIONS"],
+        allow_headers=["Authorization", "Content-Type", "X-Ops-Key"],
     )
 
     app.dependency_overrides[eval_hooks.get_repo] = _get_repo
@@ -68,9 +71,13 @@ def create_app(db_path: str | None = None) -> FastAPI:
 
     @app.get("/health")
     async def health() -> dict[str, str]:
+        if not repo.ping():
+            raise HTTPException(status_code=503, detail="Database unavailable")
         return {"status": "ok"}
 
-    dist_dir = Path("frontend/dist")
+    dist_dir = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+    if not dist_dir.exists():
+        dist_dir = Path("frontend/dist")
     if dist_dir.exists():
         app.mount("/", StaticFiles(directory=str(dist_dir), html=True), name="frontend")
 

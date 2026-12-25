@@ -5,7 +5,8 @@ from __future__ import annotations
 import re
 from typing import Optional
 
-_PHONE_RE = re.compile(r"(?<!\d)(?:\+91[\s-]?)?[6-9]\d{9}(?!\d)")
+_PHONE_RE = re.compile(r"(?<!\d)(?:(?:\+?91|0)[\s-]?)?[6-9]\d{4}[\s-]?\d{5}(?!\d)")
+_EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 
 
 def mask_pii(
@@ -13,7 +14,7 @@ def mask_pii(
     phone: Optional[str] = None,
     address: Optional[str] = None,
 ) -> tuple[str, dict[str, str]]:
-    """Mask customer phone numbers and street addresses into deterministic tokens."""
+    """Mask customer phone numbers, emails, and street addresses into deterministic tokens."""
     token_map: dict[str, str] = {}
     masked = text
 
@@ -30,11 +31,20 @@ def mask_pii(
 
     masked = _PHONE_RE.sub(_replace_phone, masked)
 
+    def _replace_email(match: re.Match[str]) -> str:
+        val = match.group(0)
+        token_map.setdefault("[EMAIL]", val)
+        return "[EMAIL]"
+
+    masked = _EMAIL_RE.sub(_replace_email, masked)
+
     if address and address.strip() and len(address.strip()) > 5:
         addr_clean = address.strip()
-        if addr_clean in masked:
-            token_map["[ADDRESS]"] = addr_clean
-            masked = masked.replace(addr_clean, "[ADDRESS]")
+        addr_pattern = re.compile(re.escape(addr_clean), re.IGNORECASE)
+        m = addr_pattern.search(masked)
+        if m:
+            token_map["[ADDRESS]"] = m.group(0)
+            masked = addr_pattern.sub("[ADDRESS]", masked)
 
     return masked, token_map
 

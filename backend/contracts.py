@@ -155,14 +155,14 @@ class AgentTurnResult(BaseModel):
 class EvalCreateRequest(BaseModel):
     """Request body for POST /api/eval/conversations."""
 
-    awb: str
-    tms_api_key: str
+    awb: str = Field(min_length=3, max_length=64)
+    tms_api_key: str = Field(min_length=1, max_length=256)
 
 
 class EvalMessageRequest(BaseModel):
     """Request body for POST /api/eval/conversations/{id}/messages."""
 
-    text: str
+    text: str = Field(min_length=1, max_length=2000)
 
 
 class EvalMessageItem(BaseModel):

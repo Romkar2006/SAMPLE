@@ -6,6 +6,7 @@ import hashlib
 import json
 import sqlite3
 import statistics
+import threading
 import uuid
 from datetime import datetime, timezone
 from typing import Any, Optional
@@ -18,33 +19,40 @@ class NDRRepository:
 
     def __init__(self, conn: sqlite3.Connection) -> None:
         self.conn = conn
+        self._lock = threading.RLock()
+
+    def ping(self) -> bool:
+        with self._lock:
+            row = self.conn.execute("SELECT 1").fetchone()
+            return row is not None
 
     def upsert_ndr(self, ndr: NDREvent) -> None:
-        self.conn.execute(
-            """
-            INSERT INTO ndr_events (awb, brand, reason_code, attempt_number, cod_amount, is_cod, preferred_language, payload_json, status, ndr_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            ON CONFLICT(awb) DO UPDATE SET
-                reason_code=excluded.reason_code,
-                attempt_number=excluded.attempt_number,
-                cod_amount=excluded.cod_amount,
-                payload_json=excluded.payload_json,
-                status=excluded.status
-            """,
-            (
-                ndr.awb,
-                ndr.brand,
-                ndr.reason_code.value,
-                ndr.attempt_number,
-                ndr.cod_amount,
-                1 if ndr.is_cod else 0,
-                ndr.customer.language.value if ndr.customer.language else None,
-                ndr.model_dump_json(),
-                ndr.status,
-                ndr.ndr_at,
-            ),
-        )
-        self.conn.commit()
+        with self._lock:
+            self.conn.execute(
+                """
+                INSERT INTO ndr_events (awb, brand, reason_code, attempt_number, cod_amount, is_cod, preferred_language, payload_json, status, ndr_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(awb) DO UPDATE SET
+                    reason_code=excluded.reason_code,
+                    attempt_number=excluded.attempt_number,
+                    cod_amount=excluded.cod_amount,
+                    payload_json=excluded.payload_json,
+                    status=excluded.status
+                """,
+                (
+                    ndr.awb,
+                    ndr.brand,
+                    ndr.reason_code.value,
+                    ndr.attempt_number,
+                    ndr.cod_amount,
+                    1 if ndr.is_cod else 0,
+                    ndr.customer.language.value if ndr.customer.language else None,
+                    ndr.model_dump_json(),
+                    ndr.status,
+                    ndr.ndr_at,
+                ),
+            )
+            self.conn.commit()
 
     def get_ndr(self, awb: str) -> Optional[NDREvent]:
         row = self.conn.execute("SELECT payload_json FROM ndr_events WHERE awb = ?", (awb,)).fetchone()
@@ -60,14 +68,15 @@ class NDRRepository:
     ) -> str:
         conv_id = f"conv_{uuid.uuid4().hex[:12]}"
         lang = ndr.customer.language.value if ndr.customer.language else Language.EN.value
-        self.conn.execute(
-            """
-            INSERT INTO conversations (id, awb, brand, reason_code, language, state, tms_api_key_ref)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
-            """,
-            (conv_id, ndr.awb, ndr.brand, ndr.reason_code.value, lang, state.value, tms_api_key_ref),
-        )
-        self.conn.commit()
+        with self._lock:
+            self.conn.execute(
+                """
+                INSERT INTO conversations (id, awb, brand, reason_code, language, state, tms_api_key_ref)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (conv_id, ndr.awb, ndr.brand, ndr.reason_code.value, lang, state.value, tms_api_key_ref),
+            )
+            self.conn.commit()
         return conv_id
 
     def get_conversation(self, conv_id: str) -> Optional[dict[str, Any]]:
@@ -93,44 +102,47 @@ class NDRRepository:
             if state in (ConvState.RESOLVED, ConvState.OPTED_OUT, ConvState.CLOSED_POLITELY)
             else None
         )
-        self.conn.execute(
-            """
-            UPDATE conversations
-            SET state = ?,
-                collected_json = COALESCE(?, collected_json),
-                turn_count = COALESCE(?, turn_count),
-                outcome_action = COALESCE(?, outcome_action),
-                handoff_reason = COALESCE(?, handoff_reason),
-                handoff_summary = COALESCE(?, handoff_summary),
-                resolved_at = COALESCE(?, resolved_at)
-            WHERE id = ?
-            """,
-            (
-                state.value,
-                collected.model_dump_json() if collected else None,
-                turn_count,
-                outcome_action,
-                handoff_reason,
-                handoff_summary,
-                resolved_at,
-                conv_id,
-            ),
-        )
-        self.conn.commit()
+        with self._lock:
+            self.conn.execute(
+                """
+                UPDATE conversations
+                SET state = ?,
+                    collected_json = COALESCE(?, collected_json),
+                    turn_count = COALESCE(?, turn_count),
+                    outcome_action = COALESCE(?, outcome_action),
+                    handoff_reason = COALESCE(?, handoff_reason),
+                    handoff_summary = COALESCE(?, handoff_summary),
+                    resolved_at = COALESCE(?, resolved_at)
+                WHERE id = ?
+                """,
+                (
+                    state.value,
+                    collected.model_dump_json() if collected else None,
+                    turn_count,
+                    outcome_action,
+                    handoff_reason,
+                    handoff_summary,
+                    resolved_at,
+                    conv_id,
+                ),
+            )
+            self.conn.commit()
 
     def set_human_takeover(self, conv_id: str, active: bool = True) -> None:
-        self.conn.execute(
-            "UPDATE conversations SET human_takeover = ? WHERE id = ?",
-            (1 if active else 0, conv_id),
-        )
-        self.conn.commit()
+        with self._lock:
+            self.conn.execute(
+                "UPDATE conversations SET human_takeover = ? WHERE id = ?",
+                (1 if active else 0, conv_id),
+            )
+            self.conn.commit()
 
     def add_message(self, conv_id: str, sender: str, text_masked: str) -> None:
-        self.conn.execute(
-            "INSERT INTO messages (conversation_id, sender, text_masked) VALUES (?, ?, ?)",
-            (conv_id, sender, text_masked),
-        )
-        self.conn.commit()
+        with self._lock:
+            self.conn.execute(
+                "INSERT INTO messages (conversation_id, sender, text_masked) VALUES (?, ?, ?)",
+                (conv_id, sender, text_masked),
+            )
+            self.conn.commit()
 
     def get_messages(self, conv_id: str) -> list[dict[str, Any]]:
         rows = self.conn.execute(
@@ -140,11 +152,12 @@ class NDRRepository:
         return [dict(r) for r in rows]
 
     def add_shipment_event(self, awb: str, event_type: str, detail: str) -> None:
-        self.conn.execute(
-            "INSERT INTO shipment_events (awb, event_type, detail) VALUES (?, ?, ?)",
-            (awb, event_type, detail),
-        )
-        self.conn.commit()
+        with self._lock:
+            self.conn.execute(
+                "INSERT INTO shipment_events (awb, event_type, detail) VALUES (?, ?, ?)",
+                (awb, event_type, detail),
+            )
+            self.conn.commit()
 
     def get_timeline(self, awb: str) -> list[dict[str, Any]]:
         rows = self.conn.execute(
@@ -160,29 +173,32 @@ class NDRRepository:
         return dict(row) if row else None
 
     def save_idempotency_record(self, key: str, awb: str, action: str, payload_json: str) -> None:
-        self.conn.execute(
-            """
-            INSERT OR IGNORE INTO idempotency_records (idempotency_key, awb, action, payload_json, status)
-            VALUES (?, ?, ?, ?, 'pending')
-            """,
-            (key, awb, action, payload_json),
-        )
-        self.conn.commit()
+        with self._lock:
+            self.conn.execute(
+                """
+                INSERT OR IGNORE INTO idempotency_records (idempotency_key, awb, action, payload_json, status)
+                VALUES (?, ?, ?, ?, 'pending')
+                """,
+                (key, awb, action, payload_json),
+            )
+            self.conn.commit()
 
     def mark_idempotency_done(self, key: str, response_json: str) -> None:
-        self.conn.execute(
-            "UPDATE idempotency_records SET status = 'done', response_json = ? WHERE idempotency_key = ?",
-            (response_json, key),
-        )
-        self.conn.commit()
+        with self._lock:
+            self.conn.execute(
+                "UPDATE idempotency_records SET status = 'done', response_json = ? WHERE idempotency_key = ?",
+                (response_json, key),
+            )
+            self.conn.commit()
 
     def set_opt_out(self, awb: str, phone: str = "") -> None:
         phone_hash = hashlib.sha256(phone.encode("utf-8")).hexdigest() if phone else ""
-        self.conn.execute(
-            "INSERT OR IGNORE INTO opt_outs (awb, phone_hash) VALUES (?, ?)",
-            (awb, phone_hash),
-        )
-        self.conn.commit()
+        with self._lock:
+            self.conn.execute(
+                "INSERT OR IGNORE INTO opt_outs (awb, phone_hash) VALUES (?, ?)",
+                (awb, phone_hash),
+            )
+            self.conn.commit()
 
     def is_opted_out(self, awb: str) -> bool:
         row = self.conn.execute("SELECT 1 FROM opt_outs WHERE awb = ?", (awb,)).fetchone()
@@ -226,8 +242,14 @@ class NDRRepository:
             query += " AND LOWER(c.brand) LIKE ?"
             params.append(f"%{brand.lower()}%")
         query += " ORDER BY c.human_takeover DESC, urgency_score DESC, c.created_at DESC LIMIT 200"
-        rows = self.conn.execute(query, params).fetchall()
-        return [dict(r) for r in rows]
+        with self._lock:
+            rows = self.conn.execute(query, params).fetchall()
+        items = []
+        for r in rows:
+            d = dict(r)
+            d.pop("tms_api_key_ref", None)
+            items.append(d)
+        return items
 
     def get_metrics(self) -> dict[str, Any]:
         total = self.conn.execute("SELECT COUNT(*) FROM conversations").fetchone()[0]

@@ -7,7 +7,7 @@ import json
 from typing import Any, Optional, Protocol
 
 from backend.contracts import GoldAction
-from backend.tms.client import TMSClient, TMSClientError
+from backend.tms.client import TMSClient, TMSClientError, validate_awb, validate_pincode
 
 
 class IdempotencyRepo(Protocol):
@@ -46,44 +46,46 @@ class WriteBackService:
         payload: dict[str, Any],
     ) -> dict[str, Any]:
         """Execute a TMS write-back with write-ahead idempotency and pincode check."""
+        safe_awb = validate_awb(awb)
         action_str = action.value
-        key = make_idempotency_key(awb, action_str, payload)
+
+        if action == GoldAction.ADDRESS_UPDATE:
+            pincode = validate_pincode(str(payload.get("pincode", "")))
+            if not await self.is_pincode_serviceable(pincode):
+                raise TMSClientError(f"Pincode {pincode} is not serviceable", status_code=422)
+            path = f"/v1/shipments/{safe_awb}/address"
+            marker = None
+        elif action == GoldAction.REATTEMPT:
+            path = f"/v1/shipments/{safe_awb}/reattempt"
+            marker = ("reattempt_date", payload.get("date"))
+        elif action == GoldAction.PREPAID:
+            path = f"/v1/shipments/{safe_awb}/payment-mode"
+            payload = {"mode": "prepaid"}
+            marker = ("payment_mode", "prepaid")
+        elif action == GoldAction.RTO:
+            path = f"/v1/shipments/{safe_awb}/rto"
+            marker = ("status", "rto")
+        elif action == GoldAction.OPT_OUT:
+            path = f"/v1/shipments/{safe_awb}/opt-out"
+            payload = {}
+            marker = ("opted_out", True)
+        else:
+            return {"status": "no_write_required", "action": action_str}
+
+        key = make_idempotency_key(safe_awb, action_str, payload)
 
         if self.repo is not None:
             existing = self.repo.get_idempotency_record(key)
             if existing and existing.get("status") == "done":
                 return {"status": "deduped", "idempotency_key": key}
             if not existing:
-                self.repo.save_idempotency_record(key, awb, action_str, json.dumps(payload, sort_keys=True))
-
-        if action == GoldAction.REATTEMPT:
-            path = f"/v1/shipments/{awb}/reattempt"
-            marker = ("reattempt_date", payload.get("date"))
-        elif action == GoldAction.ADDRESS_UPDATE:
-            pincode = str(payload.get("pincode", ""))
-            if not await self.is_pincode_serviceable(pincode):
-                raise TMSClientError(f"Pincode {pincode} is not serviceable", status_code=422)
-            path = f"/v1/shipments/{awb}/address"
-            marker = None
-        elif action == GoldAction.PREPAID:
-            path = f"/v1/shipments/{awb}/payment-mode"
-            payload = {"mode": "prepaid"}
-            marker = ("payment_mode", "prepaid")
-        elif action == GoldAction.RTO:
-            path = f"/v1/shipments/{awb}/rto"
-            marker = ("status", "rto")
-        elif action == GoldAction.OPT_OUT:
-            path = f"/v1/shipments/{awb}/opt-out"
-            payload = {}
-            marker = ("opted_out", True)
-        else:
-            return {"status": "no_write_required", "action": action_str}
+                self.repo.save_idempotency_record(key, safe_awb, action_str, json.dumps(payload, sort_keys=True))
 
         res = await self.tms_client.post_with_idempotency(
             path=path,
             payload=payload,
             idempotency_key=key,
-            awb=awb,
+            awb=safe_awb,
             verify_marker=marker,
         )
         if self.repo is not None:

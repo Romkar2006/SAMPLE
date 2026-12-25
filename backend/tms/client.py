@@ -4,12 +4,32 @@ from __future__ import annotations
 
 import asyncio
 import random
+import re
 from typing import Any, Optional
 
 import httpx
 
 from backend.contracts import AddressInfo, CustomerInfo, ItemInfo, Language, NDREvent, ReasonCode
 from backend.tms.rate_limiter import TokenBucketRateLimiter, get_shared_rate_limiter
+
+_VALID_AWB_RE = re.compile(r"^[A-Za-z0-9_.-]{3,64}$")
+_VALID_PINCODE_RE = re.compile(r"^\d{6}$")
+
+
+def validate_awb(awb: str) -> str:
+    """Validate AWB to prevent URL path traversal or query injection."""
+    clean = awb.strip()
+    if not clean or ".." in clean or not _VALID_AWB_RE.fullmatch(clean):
+        raise TMSClientError(f"Invalid AWB format: {awb!r}", status_code=400)
+    return clean
+
+
+def validate_pincode(pincode: str) -> str:
+    """Validate Indian 6-digit pincode before interpolating into URL path."""
+    clean = pincode.strip()
+    if not _VALID_PINCODE_RE.fullmatch(clean):
+        raise TMSClientError(f"Invalid pincode format: {pincode!r}", status_code=422)
+    return clean
 
 
 class TMSClientError(Exception):
@@ -124,45 +144,57 @@ class TMSClient:
                 timeout=12.0,
             )
 
-        for attempt in range(self.max_retries + 1):
-            try:
-                if self._external_client is not None:
-                    resp = await _send_once(self._external_client)
-                else:
-                    async with httpx.AsyncClient() as client:
-                        resp = await _send_once(client)
+        async def _execute_with_client(client: httpx.AsyncClient) -> dict[str, Any]:
+            nonlocal last_exc
+            for attempt in range(self.max_retries + 1):
+                try:
+                    resp = await _send_once(client)
 
-                if resp.status_code == 429:
-                    retry_after = float(resp.headers.get("Retry-After", self.base_backoff * (2**attempt)))
-                    await asyncio.sleep(min(retry_after, 10.0))
-                    continue
+                    if resp.status_code == 429:
+                        raw_ra = resp.headers.get("Retry-After", "")
+                        try:
+                            retry_after = float(raw_ra) if raw_ra else self.base_backoff * (2**attempt)
+                        except ValueError:
+                            retry_after = self.base_backoff * (2**attempt)
+                        await asyncio.sleep(min(max(retry_after, 0.01), 10.0))
+                        continue
 
-                if 500 <= resp.status_code < 600:
-                    last_exc = TMSClientError(f"TMS 5xx ({resp.status_code})", status_code=resp.status_code)
-                    if verify_awb_on_ambiguous and attempt > 0:
+                    if 500 <= resp.status_code < 600:
+                        last_exc = TMSClientError(f"TMS 5xx ({resp.status_code})", status_code=resp.status_code)
+                        if verify_awb_on_ambiguous and attempt > 0:
+                            if await self._check_write_landed(verify_awb_on_ambiguous, verify_marker):
+                                return {"status": "verified_via_read", "awb": verify_awb_on_ambiguous}
+                        await asyncio.sleep(self._jitter_backoff(attempt))
+                        continue
+
+                    if 400 <= resp.status_code < 500:
+                        # Never retry 4xx unchanged
+                        raise TMSClientError(f"TMS 4xx ({resp.status_code}): {resp.text[:200]}", status_code=resp.status_code)
+
+                    if not resp.content:
+                        return {"status": "ok"}
+                    try:
+                        return resp.json()
+                    except ValueError as exc:
+                        raise TMSClientError(f"TMS returned invalid JSON ({resp.status_code})", status_code=resp.status_code) from exc
+
+                except (httpx.TimeoutException, httpx.TransportError) as exc:
+                    last_exc = exc
+                    # Dropped response or timeout during a write: read shipment state before resending!
+                    if verify_awb_on_ambiguous:
                         if await self._check_write_landed(verify_awb_on_ambiguous, verify_marker):
                             return {"status": "verified_via_read", "awb": verify_awb_on_ambiguous}
-                    await asyncio.sleep(self._jitter_backoff(attempt))
-                    continue
+                    if attempt < self.max_retries:
+                        await asyncio.sleep(self._jitter_backoff(attempt))
+                        continue
+                    break
 
-                if 400 <= resp.status_code < 500:
-                    # Never retry 4xx unchanged
-                    raise TMSClientError(f"TMS 4xx ({resp.status_code}): {resp.text[:200]}", status_code=resp.status_code)
+            raise TMSClientError(f"TMS request failed after retries: {last_exc}")
 
-                return resp.json() if resp.content else {"status": "ok"}
-
-            except (httpx.TimeoutException, httpx.TransportError) as exc:
-                last_exc = exc
-                # Dropped response or timeout during a write: read shipment state before resending!
-                if verify_awb_on_ambiguous:
-                    if await self._check_write_landed(verify_awb_on_ambiguous, verify_marker):
-                        return {"status": "verified_via_read", "awb": verify_awb_on_ambiguous}
-                if attempt < self.max_retries:
-                    await asyncio.sleep(self._jitter_backoff(attempt))
-                    continue
-                break
-
-        raise TMSClientError(f"TMS request failed after retries: {last_exc}")
+        if self._external_client is not None:
+            return await _execute_with_client(self._external_client)
+        async with httpx.AsyncClient() as client:
+            return await _execute_with_client(client)
 
     def _jitter_backoff(self, attempt: int) -> float:
         return self.base_backoff * (2**attempt) + random.uniform(0.05, 0.25)
@@ -201,10 +233,12 @@ class TMSClient:
         return items[0] if items else None
 
     async def get_shipment(self, awb: str) -> dict[str, Any]:
-        return await self._request("GET", f"/v1/shipments/{awb}")
+        safe_awb = validate_awb(awb)
+        return await self._request("GET", f"/v1/shipments/{safe_awb}")
 
     async def check_pincode(self, pincode: str) -> dict[str, Any]:
-        return await self._request("GET", f"/v1/pincodes/{pincode}")
+        safe_pin = validate_pincode(pincode)
+        return await self._request("GET", f"/v1/pincodes/{safe_pin}")
 
     async def post_with_idempotency(
         self,

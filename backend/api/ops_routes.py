@@ -2,20 +2,40 @@
 
 from __future__ import annotations
 
+import hmac
 import json
 import os
 from pathlib import Path
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from fastapi import APIRouter, Depends, Header, HTTPException, Query
+from pydantic import BaseModel, Field
 
 from backend.agent.orchestrator import NDROrchestrator
 from backend.contracts import BrandConfig, ConvState, NDREvent
 from backend.db.repository import NDRRepository
+from backend.safety.pii import mask_pii
 from backend.tms.client import TMSClient, TMSClientError, normalize_tms_ndr
 
-router = APIRouter(prefix="/api", tags=["ops"])
+
+def require_ops_auth(
+    authorization: Optional[str] = Header(default=None),
+    x_ops_key: Optional[str] = Header(default=None),
+) -> None:
+    """Enforce OPS_API_KEY when configured in environment."""
+    expected = os.getenv("OPS_API_KEY", "").strip()
+    if not expected:
+        return
+    token = ""
+    if x_ops_key:
+        token = x_ops_key.strip()
+    elif authorization and authorization.lower().startswith("bearer "):
+        token = authorization[7:].strip()
+    if not token or not hmac.compare_digest(token, expected):
+        raise HTTPException(status_code=401, detail="Unauthorized Ops access")
+
+
+router = APIRouter(prefix="/api", tags=["ops"], dependencies=[Depends(require_ops_auth)])
 
 
 def get_repo() -> NDRRepository:
@@ -23,7 +43,7 @@ def get_repo() -> NDRRepository:
 
 
 class HumanReplyRequest(BaseModel):
-    text: str
+    text: str = Field(min_length=1, max_length=2000)
 
 
 @router.get("/ops/conversations")
@@ -46,8 +66,10 @@ async def get_ops_conversation_detail(
     conv = repo.get_conversation(conv_id)
     if not conv:
         raise HTTPException(status_code=404, detail="Conversation not found")
+    safe_conv = dict(conv)
+    safe_conv.pop("tms_api_key_ref", None)
     return {
-        "conversation": conv,
+        "conversation": safe_conv,
         "messages": repo.get_messages(conv_id),
         "timeline": repo.get_timeline(conv["awb"]),
         "ndr": repo.get_ndr(conv["awb"]),
@@ -79,8 +101,14 @@ async def human_ops_reply(
     conv = repo.get_conversation(conv_id)
     if not conv:
         raise HTTPException(status_code=404, detail="Conversation not found")
+    ndr = repo.get_ndr(conv["awb"])
+    masked_reply, _ = mask_pii(
+        req.text,
+        phone=ndr.customer.phone if ndr else None,
+        address=ndr.address.line1 if ndr else None,
+    )
     repo.set_human_takeover(conv_id, active=True)
-    repo.add_message(conv_id, "ops_human", req.text)
+    repo.add_message(conv_id, "ops_human", masked_reply)
     repo.add_shipment_event(conv["awb"], "OPS_HUMAN_REPLY", "Manual message sent by Ops desk")
     return {"status": "sent"}
 
@@ -118,7 +146,7 @@ async def _seed_conversation_if_missing(repo: NDRRepository, ndr: NDREvent) -> b
 
 @router.post("/ndr/sync")
 async def sync_ndrs(
-    limit: int = 20,
+    limit: int = Query(default=20, ge=1, le=200),
     repo: NDRRepository = Depends(get_repo),
 ) -> dict[str, Any]:
     """Poll open NDRs from TMS sandbox (or local ndr_events.jsonl) and open conversations."""

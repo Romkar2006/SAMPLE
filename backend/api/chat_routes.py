@@ -6,13 +6,13 @@ import os
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from backend.agent.orchestrator import NDROrchestrator
 from backend.contracts import ConvState, ExtractedOutcome, Language, NDREvent, ReasonCode
 from backend.db.repository import NDRRepository
 from backend.safety.pii import mask_pii
-from backend.tms.client import TMSClient, TMSClientError
+from backend.tms.client import TMSClient, TMSClientError, validate_awb
 from backend.tms.writeback import WriteBackService
 
 router = APIRouter(prefix="/api/chat", tags=["chat-simulator"])
@@ -31,7 +31,7 @@ class ChatStartRequest(BaseModel):
 
 
 class ChatMessageRequest(BaseModel):
-    text: str
+    text: str = Field(min_length=1, max_length=2000)
 
 
 @router.post("/start")
@@ -39,9 +39,15 @@ async def start_chat(
     req: ChatStartRequest,
     repo: NDRRepository = Depends(get_repo),
 ) -> dict[str, Any]:
-    ndr = repo.get_ndr(req.awb) if req.awb else None
+    safe_awb = None
+    if req.awb:
+        try:
+            safe_awb = validate_awb(req.awb)
+        except TMSClientError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+    ndr = repo.get_ndr(safe_awb) if safe_awb else None
     if not ndr:
-        awb = req.awb or f"DLVDEMO{os.getpid()}"
+        awb = safe_awb or f"DLVDEMO{os.getpid()}"
         ndr = NDREvent(
             awb=awb,
             brand=req.brand,
@@ -109,9 +115,19 @@ async def send_chat_message(
         brand_config=repo.get_brand_config(ndr.brand),
     )
 
-    repo.add_message(conv_id, "agent", result.reply_text)
+    masked_agent, _ = mask_pii(
+        result.reply_text,
+        phone=ndr.customer.phone,
+        address=(result.extracted.line1 if result.extracted and result.extracted.line1 else ndr.address.line1),
+    )
+    repo.add_message(conv_id, "agent", masked_agent)
     if result.cost_inr > 0 or result.prompt_tokens > 0:
         repo.record_llm_cost(conv_id, result.prompt_tokens, result.completion_tokens, result.cost_inr)
+
+    final_state = result.state
+    handoff_reason = result.handoff_reason
+    handoff_summary = result.handoff_summary
+    outcome_action = result.extracted.action.value if result.extracted and result.extracted.action else None
 
     if result.should_write_tms and result.extracted and result.extracted.action:
         action = result.extracted.action
@@ -125,19 +141,22 @@ async def send_chat_message(
                 repo.add_shipment_event(awb, f"TMS_WRITE_{action.value.upper()}", str(wb_res.get("status")))
             except TMSClientError as exc:
                 repo.add_shipment_event(awb, "TMS_WRITE_FAILED", str(exc))
+                final_state = ConvState.HANDED_TO_OPS
+                handoff_reason = "tms_write_failed"
+                handoff_summary = f"TMS write failed for {awb} ({action.value}): {exc}"
         else:
             repo.add_shipment_event(awb, f"LOCAL_SIM_WRITE_{action.value.upper()}", "Simulated local write (no TMS_API_KEY)")
 
     repo.update_conversation_state(
         conv_id=conv_id,
-        state=result.state,
+        state=final_state,
         collected=result.extracted,
         turn_count=next_turn,
-        outcome_action=result.extracted.action.value if result.extracted and result.extracted.action else None,
-        handoff_reason=result.handoff_reason,
-        handoff_summary=result.handoff_summary,
+        outcome_action=outcome_action,
+        handoff_reason=handoff_reason,
+        handoff_summary=handoff_summary,
     )
-    return {"state": result.state.value, "messages": [{"sender": "agent", "text": result.reply_text}]}
+    return {"state": final_state.value, "messages": [{"sender": "agent", "text": result.reply_text}]}
 
 
 @router.post("/{conv_id}/simulate-no-reply")
