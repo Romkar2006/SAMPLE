@@ -1,0 +1,224 @@
+"""Resilient async TMS HTTP client with rate limiting, retries, and dropped-response recovery."""
+
+from __future__ import annotations
+
+import asyncio
+import random
+from typing import Any, Optional
+
+import httpx
+
+from backend.contracts import AddressInfo, CustomerInfo, ItemInfo, Language, NDREvent, ReasonCode
+from backend.tms.rate_limiter import TokenBucketRateLimiter
+
+
+class TMSClientError(Exception):
+    """Raised when a TMS request fails permanently (e.g. 4xx or exhausted retries)."""
+
+    def __init__(self, message: str, status_code: Optional[int] = None) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+
+
+def _map_language(raw_lang: Optional[str]) -> Optional[Language]:
+    if not raw_lang:
+        return None
+    val = raw_lang.strip().lower()
+    for lang in Language:
+        if lang.value == val:
+            return lang
+    return None
+
+
+def normalize_tms_ndr(raw: dict[str, Any]) -> NDREvent:
+    """Convert raw TMS/JSONL NDR payload into a normalized NDREvent contract."""
+    cust_raw = raw.get("customer") or {}
+    addr_raw = raw.get("address") or {}
+    items_raw = raw.get("items") or []
+
+    customer = CustomerInfo(
+        name=str(cust_raw.get("name", "")),
+        phone=str(cust_raw.get("phone", "")),
+        language=_map_language(cust_raw.get("preferred_language") or cust_raw.get("language")),
+    )
+    address = AddressInfo(
+        line1=str(addr_raw.get("line1", "")),
+        line2=addr_raw.get("line2"),
+        landmark=addr_raw.get("landmark"),
+        city=str(addr_raw.get("city", "")),
+        state=addr_raw.get("state"),
+        pincode=str(addr_raw.get("pincode", "")),
+    )
+    items = [
+        ItemInfo(
+            name=str(it.get("name", "")),
+            sku=it.get("sku"),
+            quantity=int(it.get("quantity") or it.get("qty") or 1),
+            price=float(it.get("price") or 0.0),
+        )
+        for it in items_raw
+    ]
+    return NDREvent(
+        awb=str(raw.get("awb", "")),
+        brand=str(raw.get("brand", "")),
+        reason_code=ReasonCode(raw["reason_code"]),
+        attempt_number=int(raw.get("attempt_number") or raw.get("attempt_no") or 1),
+        cod_amount=float(raw.get("cod_amount") or 0.0),
+        is_cod=str(raw.get("payment_mode", "COD")).upper() == "COD" if "payment_mode" in raw else bool(raw.get("is_cod", True)),
+        customer=customer,
+        address=address,
+        items=items,
+        created_at=raw.get("created_at"),
+        ndr_at=raw.get("ndr_at") or raw.get("attempted_at"),
+        status=str(raw.get("status", "open")),
+    )
+
+
+class TMSClient:
+    """Async client for Dellivery TMS API with shared rate-limit & retry/idempotency."""
+
+    def __init__(
+        self,
+        base_url: str,
+        api_key: str,
+        rate_limiter: Optional[TokenBucketRateLimiter] = None,
+        http_client: Optional[httpx.AsyncClient] = None,
+        max_retries: int = 4,
+        base_backoff: float = 0.4,
+    ) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.api_key = api_key
+        self.rate_limiter = rate_limiter or TokenBucketRateLimiter(max_per_minute=28)
+        self._external_client = http_client
+        self.max_retries = max_retries
+        self.base_backoff = base_backoff
+
+    def _headers(self, extra: Optional[dict[str, str]] = None) -> dict[str, str]:
+        headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
+        if extra:
+            headers.update(extra)
+        return headers
+
+    async def _request(
+        self,
+        method: str,
+        path: str,
+        *,
+        params: Optional[dict[str, Any]] = None,
+        json_body: Optional[dict[str, Any]] = None,
+        extra_headers: Optional[dict[str, str]] = None,
+        verify_awb_on_ambiguous: Optional[str] = None,
+        verify_marker: Optional[tuple[str, Any]] = None,
+    ) -> dict[str, Any]:
+        url = f"{self.base_url}{path}"
+        last_exc: Optional[Exception] = None
+
+        async def _send_once(client: httpx.AsyncClient) -> httpx.Response:
+            await self.rate_limiter.acquire()
+            return await client.request(
+                method,
+                url,
+                params=params,
+                json=json_body,
+                headers=self._headers(extra_headers),
+                timeout=12.0,
+            )
+
+        for attempt in range(self.max_retries + 1):
+            try:
+                if self._external_client is not None:
+                    resp = await _send_once(self._external_client)
+                else:
+                    async with httpx.AsyncClient() as client:
+                        resp = await _send_once(client)
+
+                if resp.status_code == 429:
+                    retry_after = float(resp.headers.get("Retry-After", self.base_backoff * (2**attempt)))
+                    await asyncio.sleep(min(retry_after, 10.0))
+                    continue
+
+                if 500 <= resp.status_code < 600:
+                    last_exc = TMSClientError(f"TMS 5xx ({resp.status_code})", status_code=resp.status_code)
+                    if verify_awb_on_ambiguous and attempt > 0:
+                        if await self._check_write_landed(verify_awb_on_ambiguous, verify_marker):
+                            return {"status": "verified_via_read", "awb": verify_awb_on_ambiguous}
+                    await asyncio.sleep(self._jitter_backoff(attempt))
+                    continue
+
+                if 400 <= resp.status_code < 500:
+                    # Never retry 4xx unchanged
+                    raise TMSClientError(f"TMS 4xx ({resp.status_code}): {resp.text[:200]}", status_code=resp.status_code)
+
+                return resp.json() if resp.content else {"status": "ok"}
+
+            except (httpx.TimeoutException, httpx.TransportError) as exc:
+                last_exc = exc
+                # Dropped response or timeout during a write: read shipment state before resending!
+                if verify_awb_on_ambiguous:
+                    if await self._check_write_landed(verify_awb_on_ambiguous, verify_marker):
+                        return {"status": "verified_via_read", "awb": verify_awb_on_ambiguous}
+                if attempt < self.max_retries:
+                    await asyncio.sleep(self._jitter_backoff(attempt))
+                    continue
+                break
+
+        raise TMSClientError(f"TMS request failed after retries: {last_exc}")
+
+    def _jitter_backoff(self, attempt: int) -> float:
+        return self.base_backoff * (2**attempt) + random.uniform(0.05, 0.25)
+
+    async def _check_write_landed(self, awb: str, verify_marker: Optional[tuple[str, Any]]) -> bool:
+        """Read-before-retry: inspect GET /v1/shipments/{awb} to see if dropped write succeeded."""
+        try:
+            shipment = await self.get_shipment(awb)
+        except Exception:
+            return False
+        if not verify_marker:
+            return False
+        field, expected = verify_marker
+        return shipment.get(field) == expected
+
+    async def get_ndr_page(self, status: str = "open", page: int = 1, per_page: int = 50) -> dict[str, Any]:
+        return await self._request("GET", "/v1/ndr", params={"status": status, "page": page, "per_page": per_page})
+
+    async def poll_open_ndrs(self, max_pages: int = 50) -> list[dict[str, Any]]:
+        results: list[dict[str, Any]] = []
+        page = 1
+        while page <= max_pages:
+            data = await self.get_ndr_page(status="open", page=page, per_page=50)
+            items = data.get("items") or data.get("data") or data.get("ndrs") or []
+            results.extend(items)
+            if not data.get("next_page"):
+                break
+            page = int(data["next_page"]) if isinstance(data["next_page"], int) else page + 1
+        return results
+
+    async def get_ndr_by_awb(self, awb: str) -> Optional[dict[str, Any]]:
+        data = await self._request("GET", "/v1/ndr", params={"awb": awb})
+        if isinstance(data, dict) and "awb" in data and "items" not in data and "data" not in data:
+            return data
+        items = data.get("items") or data.get("data") or data.get("ndrs") or []
+        return items[0] if items else None
+
+    async def get_shipment(self, awb: str) -> dict[str, Any]:
+        return await self._request("GET", f"/v1/shipments/{awb}")
+
+    async def check_pincode(self, pincode: str) -> dict[str, Any]:
+        return await self._request("GET", f"/v1/pincodes/{pincode}")
+
+    async def post_with_idempotency(
+        self,
+        path: str,
+        payload: dict[str, Any],
+        idempotency_key: str,
+        awb: str,
+        verify_marker: Optional[tuple[str, Any]] = None,
+    ) -> dict[str, Any]:
+        return await self._request(
+            "POST",
+            path,
+            json_body=payload,
+            extra_headers={"Idempotency-Key": idempotency_key},
+            verify_awb_on_ambiguous=awb,
+            verify_marker=verify_marker,
+        )
