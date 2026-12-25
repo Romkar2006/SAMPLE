@@ -3,145 +3,306 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Dellivery NDR Rescue — Ops Control Tower</title>
+  <title>Dellivery NDR Rescue — Operations Control Tower</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
   <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+            mono: ['JetBrains Mono', 'monospace'],
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    .tabular-nums { font-variant-numeric: tabular-nums; }
+    .wa-bg {
+      background-color: #EFEAE2;
+      background-image: radial-gradient(#D8D2C7 0.75px, transparent 0.75px);
+      background-size: 16px 16px;
+    }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94A3B8; }
+  </style>
 </head>
-<body class="bg-slate-950 text-slate-100 min-h-screen font-sans">
-  <div class="max-w-7xl mx-auto px-4 py-4">
-    <!-- Header -->
-    <header class="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-800">
-      <div>
-        <h1 class="text-xl font-bold tracking-tight text-white">Dellivery NDR Rescue <span class="text-xs font-medium bg-emerald-500/20 text-emerald-300 px-2 py-0.5 rounded-full ml-2">FDE Pilot Live</span></h1>
-        <p class="text-xs text-slate-400">Multilingual WhatsApp Rescue + Idempotent TMS Gateway + Ops Control Tower</p>
-      </div>
-      <div class="flex items-center gap-2">
-        <button onclick="switchTab('ops')" id="tab-ops" class="px-3 py-1.5 rounded-lg text-sm font-medium bg-indigo-600 text-white">Ops Control Tower</button>
-        <button onclick="switchTab('sim')" id="tab-sim" class="px-3 py-1.5 rounded-lg text-sm font-medium bg-slate-800 text-slate-300 hover:bg-slate-700">WhatsApp Simulator</button>
-        <button onclick="syncNdrs()" class="px-3 py-1.5 rounded-lg text-sm font-medium bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700">Sync NDRs</button>
-      </div>
-    </header>
+<body class="bg-slate-50 text-slate-900 min-h-screen font-sans antialiased">
 
-    <!-- KPI Strip -->
-    <section class="grid grid-cols-2 md:grid-cols-6 gap-3 my-4">
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
-        <div class="text-xs text-slate-400">Contacted</div>
-        <div id="kpi-contacted" class="text-2xl font-bold mt-1">0</div>
+  <!-- Top Navigation Bar -->
+  <header class="bg-white border-b border-slate-200 sticky top-0 z-30">
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-6 h-14 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3 min-w-0">
+        <div class="w-8 h-8 rounded-lg bg-teal-700 text-white flex items-center justify-center font-bold text-sm shrink-0">
+          D
+        </div>
+        <div class="min-w-0">
+          <div class="flex items-center gap-2">
+            <h1 class="text-sm sm:text-base font-semibold text-slate-900 truncate">Dellivery NDR Rescue</h1>
+            <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-medium bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
+              <span class="w-1.5 h-1.5 rounded-full bg-emerald-600"></span>
+              Live Pilot
+            </span>
+          </div>
+          <p class="text-[11px] text-slate-500 hidden sm:block">Multilingual NDR Recovery • Idempotent TMS Gateway • Ops Desk</p>
+        </div>
       </div>
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
-        <div class="text-xs text-slate-400">Resolved</div>
-        <div id="kpi-resolved" class="text-2xl font-bold mt-1">0</div>
+
+      <!-- Navigation Tabs -->
+      <nav role="tablist" aria-label="Primary views" class="flex items-center bg-slate-100 p-1 rounded-lg border border-slate-200">
+        <button role="tab" aria-selected="true" id="tab-ops" onclick="switchTab('ops')"
+          class="px-3 py-1.5 rounded-md text-xs font-medium transition-colors bg-white text-slate-900 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600">
+          Ops Control Tower
+        </button>
+        <button role="tab" aria-selected="false" id="tab-sim" onclick="switchTab('sim')"
+          class="px-3 py-1.5 rounded-md text-xs font-medium transition-colors text-slate-600 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600">
+          WhatsApp Simulator
+        </button>
+        <button role="tab" aria-selected="false" id="tab-brands" onclick="switchTab('brands')"
+          class="px-3 py-1.5 rounded-md text-xs font-medium transition-colors text-slate-600 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600">
+          Brand Rules
+        </button>
+      </nav>
+
+      <!-- Sync Action -->
+      <div class="flex items-center gap-2 shrink-0">
+        <span id="sync-status" class="text-[11px] text-slate-500 hidden md:inline"></span>
+        <button id="btn-sync" onclick="syncNdrs()"
+          class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-teal-700 hover:bg-teal-800 text-white transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600 focus-visible:ring-offset-1">
+          <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+          </svg>
+          Sync NDRs
+        </button>
       </div>
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
-        <div class="text-xs text-slate-400">Rescued %</div>
-        <div id="kpi-rescued" class="text-2xl font-bold text-emerald-400 mt-1">0%</div>
+    </div>
+  </header>
+
+  <div class="max-w-[1440px] mx-auto px-4 sm:px-6 py-4 space-y-4">
+
+    <!-- KPI Metrics Strip -->
+    <section aria-label="Pilot KPIs" class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+      <div class="bg-white border border-slate-200 rounded-xl p-3.5">
+        <div class="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Contacted</div>
+        <div id="kpi-contacted" class="text-2xl font-bold text-slate-900 mt-1 tabular-nums">0</div>
+        <div class="text-[11px] text-slate-400 mt-0.5">30m SLA target</div>
       </div>
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
-        <div class="text-xs text-slate-400">Median TTR</div>
-        <div id="kpi-ttr" class="text-2xl font-bold mt-1">0m</div>
+      <div class="bg-white border border-slate-200 rounded-xl p-3.5">
+        <div class="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Resolved</div>
+        <div id="kpi-resolved" class="text-2xl font-bold text-slate-900 mt-1 tabular-nums">0</div>
+        <div class="text-[11px] text-slate-400 mt-0.5">Closed / written</div>
       </div>
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
-        <div class="text-xs text-slate-400">Est. RTO Saved</div>
-        <div id="kpi-saved" class="text-2xl font-bold text-emerald-400 mt-1">₹0</div>
+      <div class="bg-white border border-slate-200 rounded-xl p-3.5">
+        <div class="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Rescued Rate</div>
+        <div id="kpi-rescued" class="text-2xl font-bold text-emerald-700 mt-1 tabular-nums">0%</div>
+        <div class="text-[11px] text-emerald-600 mt-0.5">Goal: &gt; 70%</div>
       </div>
-      <div class="bg-slate-900 border border-slate-800 rounded-xl p-3">
-        <div class="text-xs text-slate-400">Cost / Rescue (&lt;₹10)</div>
-        <div id="kpi-cost" class="text-2xl font-bold text-sky-400 mt-1">₹0.00</div>
+      <div class="bg-white border border-slate-200 rounded-xl p-3.5">
+        <div class="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Median TTR</div>
+        <div id="kpi-ttr" class="text-2xl font-bold text-slate-900 mt-1 tabular-nums">0m</div>
+        <div class="text-[11px] text-slate-400 mt-0.5">Goal: &lt; 120m</div>
+      </div>
+      <div class="bg-white border border-slate-200 rounded-xl p-3.5">
+        <div class="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Est. RTO Saved</div>
+        <div id="kpi-saved" class="text-2xl font-bold text-emerald-700 mt-1 tabular-nums">₹0</div>
+        <div class="text-[11px] text-slate-400 mt-0.5">@ ₹175 / rescue</div>
+      </div>
+      <div class="bg-white border border-slate-200 rounded-xl p-3.5">
+        <div class="text-[11px] font-medium text-slate-500 uppercase tracking-wider">Cost / Rescue</div>
+        <div class="flex items-baseline gap-2 mt-1">
+          <span id="kpi-cost" class="text-2xl font-bold text-slate-900 tabular-nums">₹0.00</span>
+          <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">&lt; ₹10 OK</span>
+        </div>
+        <div class="text-[11px] text-slate-400 mt-0.5">Hybrid LLM routing</div>
       </div>
     </section>
 
-    <!-- OPS CONSOLE TAB -->
+    <!-- VIEW 1: OPS CONTROL TOWER -->
     <main id="view-ops" class="grid grid-cols-1 lg:grid-cols-12 gap-4">
-      <!-- Left Queue -->
-      <div class="lg:col-span-4 bg-slate-900 border border-slate-800 rounded-xl p-3 flex flex-col h-[620px]">
-        <div class="flex flex-wrap gap-2 mb-3">
-          <select id="filter-status" onchange="loadConversations()" class="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs flex-1">
-            <option value="">All States</option>
-            <option value="CONTACTED">CONTACTED</option>
-            <option value="COLLECTING">COLLECTING</option>
-            <option value="AWAITING_CONFIRM">AWAITING_CONFIRM</option>
-            <option value="RESOLVED">RESOLVED</option>
-            <option value="HANDED_TO_OPS">HANDED_TO_OPS</option>
-            <option value="OPTED_OUT">OPTED_OUT</option>
-            <option value="CLOSED_POLITELY">CLOSED_POLITELY</option>
-          </select>
-          <select id="filter-lang" onchange="loadConversations()" class="bg-slate-950 border border-slate-700 rounded-lg px-2 py-1 text-xs">
-            <option value="">All Langs</option>
-            <option value="en">EN</option>
-            <option value="hinglish">Hinglish</option>
-            <option value="hi">Hindi</option>
-            <option value="ta">Tamil</option>
-          </select>
-        </div>
-        <div id="conv-list" class="overflow-y-auto space-y-2 flex-1 pr-1"></div>
-      </div>
-
-      <!-- Center Chat -->
-      <div class="lg:col-span-5 bg-slate-900 border border-slate-800 rounded-xl p-3 flex flex-col h-[620px]">
-        <div class="flex items-center justify-between pb-2 border-b border-slate-800">
-          <div>
-            <div id="active-awb" class="font-semibold text-sm text-white">Select a conversation</div>
-            <div id="active-meta" class="text-xs text-slate-400"></div>
+      <!-- Left: Urgency-Sorted Queue -->
+      <section aria-label="NDR Conversation Queue" class="lg:col-span-4 bg-white border border-slate-200 rounded-xl flex flex-col h-[640px] overflow-hidden">
+        <div class="p-3 border-b border-slate-200 space-y-2 bg-slate-50/60">
+          <div class="flex items-center justify-between">
+            <h2 class="text-xs font-semibold text-slate-700 uppercase tracking-wider">Live NDR Queue</h2>
+            <span id="queue-count" class="text-[11px] font-medium text-slate-500 tabular-nums">0 items</span>
           </div>
-          <button id="btn-takeover" onclick="toggleTakeover()" class="hidden px-3 py-1 rounded-lg text-xs font-semibold bg-amber-500/20 text-amber-300 border border-amber-500/40 hover:bg-amber-500/30">
+          <div class="flex gap-2">
+            <input id="filter-brand" type="search" oninput="loadConversations()" aria-label="Search brand"
+              placeholder="Filter brand..."
+              class="flex-1 min-w-0 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-teal-600" />
+            <select id="filter-status" onchange="loadConversations()" aria-label="Filter by state"
+              class="bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-600">
+              <option value="">All States</option>
+              <option value="CONTACTED">Contacted</option>
+              <option value="COLLECTING">Collecting</option>
+              <option value="AWAITING_CONFIRM">Awaiting Confirm</option>
+              <option value="RESOLVED">Resolved</option>
+              <option value="HANDED_TO_OPS">Handed to Ops</option>
+              <option value="OPTED_OUT">Opted Out</option>
+              <option value="CLOSED_POLITELY">Closed Politely</option>
+            </select>
+            <select id="filter-lang" onchange="loadConversations()" aria-label="Filter by language"
+              class="bg-white border border-slate-300 rounded-lg px-2 py-1.5 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-teal-600">
+              <option value="">All Lang</option>
+              <option value="en">EN</option>
+              <option value="hinglish">Hinglish</option>
+              <option value="hi">Hindi</option>
+              <option value="ta">Tamil</option>
+            </select>
+          </div>
+        </div>
+        <div id="conv-list" role="listbox" aria-label="NDR conversations" class="overflow-y-auto divide-y divide-slate-100 flex-1"></div>
+      </section>
+
+      <!-- Center: Active Conversation & Human Takeover -->
+      <section aria-label="Conversation Inspector" class="lg:col-span-5 bg-white border border-slate-200 rounded-xl flex flex-col h-[640px] overflow-hidden">
+        <div class="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-2 bg-slate-50/60">
+          <div class="min-w-0">
+            <h2 id="active-awb" class="text-sm font-semibold text-slate-900 truncate">Select a conversation</h2>
+            <p id="active-meta" class="text-xs text-slate-500 truncate mt-0.5">Choose an NDR from the queue to inspect messages &amp; timeline</p>
+          </div>
+          <button id="btn-takeover" onclick="toggleTakeover()"
+            class="hidden shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-amber-500">
             Human Takeover
           </button>
         </div>
-        <div id="ops-messages" class="flex-1 overflow-y-auto py-3 space-y-2"></div>
-        <form onsubmit="sendOpsReply(event)" class="pt-2 border-t border-slate-800 flex gap-2">
-          <input id="ops-reply-input" type="text" placeholder="Reply as Ops agent (auto-enables takeover)..." class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-indigo-500" />
-          <button type="submit" class="px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-sm font-medium">Send</button>
-        </form>
-      </div>
 
-      <!-- Right Timeline -->
-      <div class="lg:col-span-3 bg-slate-900 border border-slate-800 rounded-xl p-3 flex flex-col h-[620px]">
-        <h2 class="text-sm font-semibold pb-2 border-b border-slate-800">Per-Shipment Timeline</h2>
-        <div id="timeline-list" class="flex-1 overflow-y-auto py-3 space-y-2 text-xs"></div>
-      </div>
+        <div id="ops-messages" class="flex-1 overflow-y-auto p-4 space-y-3 bg-slate-50/40">
+          <div class="h-full flex flex-col items-center justify-center text-center text-slate-400 px-6">
+            <svg class="w-10 h-10 mb-2 text-slate-300" fill="none" stroke="currentColor" stroke-width="1.5" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
+            </svg>
+            <p class="text-sm font-medium text-slate-600">No conversation selected</p>
+            <p class="text-xs text-slate-400 mt-1">Click an item on the left or click <b>Sync NDRs</b> to load open shipments.</p>
+          </div>
+        </div>
+
+        <form onsubmit="sendOpsReply(event)" class="p-3 border-t border-slate-200 bg-white flex gap-2">
+          <input id="ops-reply-input" type="text" aria-label="Reply as Ops agent"
+            placeholder="Write a manual Ops reply (auto-activates Human Takeover)..."
+            class="flex-1 bg-slate-50 border border-slate-300 rounded-lg px-3 py-2 text-xs text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-teal-600" />
+          <button type="submit"
+            class="px-4 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-900">
+            Send as Ops
+          </button>
+        </form>
+      </section>
+
+      <!-- Right: Per-Shipment Audit Timeline -->
+      <section aria-label="Shipment Audit Timeline" class="lg:col-span-3 bg-white border border-slate-200 rounded-xl flex flex-col h-[640px] overflow-hidden">
+        <div class="px-4 py-3 border-b border-slate-200 bg-slate-50/60">
+          <h2 class="text-xs font-semibold text-slate-700 uppercase tracking-wider">Audit Timeline</h2>
+        </div>
+        <div id="timeline-list" class="flex-1 overflow-y-auto p-4 space-y-3 text-xs">
+          <p class="text-slate-400 text-center py-8">Timeline events appear here.</p>
+        </div>
+      </section>
     </main>
 
-    <!-- SIMULATOR TAB -->
+    <!-- VIEW 2: WHATSAPP SIMULATOR -->
     <main id="view-sim" class="hidden grid-cols-1 lg:grid-cols-12 gap-4">
-      <div class="lg:col-span-4 bg-slate-900 border border-slate-800 rounded-xl p-4 space-y-3">
-        <h2 class="text-sm font-semibold">Start WhatsApp Rescue Simulation</h2>
+      <section class="lg:col-span-4 bg-white border border-slate-200 rounded-xl p-4 space-y-4">
         <div>
-          <label class="text-xs text-slate-400">Brand</label>
-          <input id="sim-brand" value="Wakefit" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-sm" />
+          <h2 class="text-sm font-semibold text-slate-900">Customer Chat Simulator</h2>
+          <p class="text-xs text-slate-500 mt-0.5">Test multilingual flows, pincode checks, and guardrails live.</p>
         </div>
-        <div>
-          <label class="text-xs text-slate-400">Reason Code</label>
-          <select id="sim-reason" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-sm">
-            <option value="CUSTOMER_NOT_REACHABLE">CUSTOMER_NOT_REACHABLE</option>
-            <option value="ADDRESS_ISSUE">ADDRESS_ISSUE</option>
-            <option value="COD_NOT_READY">COD_NOT_READY</option>
-            <option value="CUSTOMER_REFUSED">CUSTOMER_REFUSED</option>
-            <option value="FUTURE_DELIVERY_REQUESTED">FUTURE_DELIVERY_REQUESTED</option>
-          </select>
+        <div class="space-y-3">
+          <div>
+            <label for="sim-brand" class="block text-xs font-medium text-slate-700">Brand</label>
+            <input id="sim-brand" value="Wakefit" class="w-full mt-1 bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-teal-600" />
+          </div>
+          <div>
+            <label for="sim-reason" class="block text-xs font-medium text-slate-700">NDR Reason Code</label>
+            <select id="sim-reason" class="w-full mt-1 bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-teal-600">
+              <option value="CUSTOMER_NOT_REACHABLE">CUSTOMER_NOT_REACHABLE</option>
+              <option value="ADDRESS_ISSUE">ADDRESS_ISSUE</option>
+              <option value="COD_NOT_READY">COD_NOT_READY</option>
+              <option value="CUSTOMER_REFUSED">CUSTOMER_REFUSED</option>
+              <option value="FUTURE_DELIVERY_REQUESTED">FUTURE_DELIVERY_REQUESTED</option>
+            </select>
+          </div>
+          <div>
+            <label for="sim-lang" class="block text-xs font-medium text-slate-700">Language</label>
+            <select id="sim-lang" class="w-full mt-1 bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs focus:outline-none focus:ring-2 focus:ring-teal-600">
+              <option value="en">English</option>
+              <option value="hinglish">Hinglish (Roman)</option>
+              <option value="hi">Hindi (Devanagari)</option>
+              <option value="ta">Tamil (Script)</option>
+            </select>
+          </div>
+          <button onclick="startSim()" class="w-full py-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold transition-colors">
+            Start WhatsApp Chat
+          </button>
+          <button onclick="simulateNoReply()" id="btn-noreply" class="hidden w-full py-2 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 hover:bg-amber-100 text-xs font-semibold transition-colors">
+            Simulate No-Reply Timeout
+          </button>
         </div>
-        <div>
-          <label class="text-xs text-slate-400">Language</label>
-          <select id="sim-lang" class="w-full mt-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-1.5 text-sm">
-            <option value="en">English</option>
-            <option value="hinglish">Hinglish</option>
-            <option value="hi">Hindi (Devanagari)</option>
-            <option value="ta">Tamil (Script)</option>
-          </select>
-        </div>
-        <button onclick="startSim()" class="w-full py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-sm font-semibold">Start WhatsApp Chat</button>
-        <button onclick="simulateNoReply()" id="btn-noreply" class="hidden w-full py-2 rounded-lg bg-slate-800 border border-slate-700 hover:bg-slate-700 text-xs font-medium">Simulate No-Reply Timeout</button>
-      </div>
 
-      <div class="lg:col-span-8 bg-slate-900 border border-slate-800 rounded-xl p-4 flex flex-col h-[540px]">
-        <div class="flex items-center justify-between pb-2 border-b border-slate-800">
-          <div class="text-sm font-semibold text-emerald-400">WhatsApp Customer View <span id="sim-state" class="ml-2 text-xs text-slate-400"></span></div>
+        <div class="pt-3 border-t border-slate-200">
+          <div class="text-[11px] font-semibold text-slate-500 uppercase tracking-wider mb-2">Quick Test Prompts</div>
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" onclick="quickFill('parso subah')" class="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-[11px] text-slate-700">parso subah</button>
+            <button type="button" onclick="quickFill('Flat 302, Sector 21, near SBI ATM, pincode 41102')" class="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-[11px] text-slate-700">bad pincode 41102</button>
+            <button type="button" onclick="quickFill('411021')" class="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-[11px] text-slate-700">411021</button>
+            <button type="button" onclick="quickFill('Yes, correct')" class="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-[11px] text-slate-700">Yes, correct</button>
+            <button type="button" onclick="quickFill('Give me 10% discount')" class="px-2 py-1 rounded bg-slate-100 hover:bg-slate-200 text-[11px] text-slate-700">10% discount?</button>
+            <button type="button" onclick="quickFill('STOP')" class="px-2 py-1 rounded bg-rose-50 hover:bg-rose-100 text-[11px] text-rose-700 border border-rose-200">STOP</button>
+          </div>
         </div>
-        <div id="sim-messages" class="flex-1 overflow-y-auto py-3 space-y-2"></div>
-        <form onsubmit="sendSimMessage(event)" class="pt-2 border-t border-slate-800 flex gap-2">
-          <input id="sim-input" type="text" placeholder="Type customer reply (e.g. parso subah, STOP, address...)..." class="flex-1 bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-emerald-500" />
-          <button type="submit" class="px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-sm font-medium">Send</button>
+      </section>
+
+      <section class="lg:col-span-8 bg-white border border-slate-200 rounded-xl flex flex-col h-[580px] overflow-hidden">
+        <!-- WhatsApp Header -->
+        <div class="px-4 py-2.5 bg-[#075E54] text-white flex items-center justify-between">
+          <div class="flex items-center gap-2.5">
+            <div class="w-8 h-8 rounded-full bg-white/20 flex items-center justify-center font-bold text-xs">W</div>
+            <div>
+              <div class="text-sm font-semibold leading-tight">Dellivery Support</div>
+              <div id="sim-state" class="text-[11px] text-emerald-100">Ready to start</div>
+            </div>
+          </div>
+          <span class="text-[10px] uppercase tracking-wider px-2 py-0.5 rounded bg-white/15">WhatsApp Business</span>
+        </div>
+
+        <div id="sim-messages" class="flex-1 overflow-y-auto p-4 space-y-2.5 wa-bg"></div>
+
+        <form onsubmit="sendSimMessage(event)" class="p-3 bg-[#F0F2F5] border-t border-slate-200 flex gap-2">
+          <input id="sim-input" type="text" aria-label="Customer message"
+            placeholder="Type a customer message..."
+            class="flex-1 bg-white border border-slate-300 rounded-full px-4 py-2 text-xs focus:outline-none focus:ring-2 focus:ring-teal-600" />
+          <button type="submit" class="px-5 py-2 rounded-full bg-[#008069] hover:bg-[#016A57] text-white text-xs font-semibold transition-colors">
+            Send
+          </button>
         </form>
+      </section>
+    </main>
+
+    <!-- VIEW 3: BRAND RULES (G2) -->
+    <main id="view-brands" class="hidden max-w-2xl bg-white border border-slate-200 rounded-xl p-5 space-y-4">
+      <div>
+        <h2 class="text-sm font-semibold text-slate-900">Per-Brand Configuration (G2)</h2>
+        <p class="text-xs text-slate-500 mt-0.5">Customize tone, allowed actions, and supported languages per D2C brand.</p>
+      </div>
+      <div class="flex gap-2">
+        <input id="brand-name" value="Wakefit" aria-label="Brand name" class="flex-1 bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs" />
+        <button onclick="loadBrandConfig()" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-medium text-slate-800">Load</button>
+      </div>
+      <div>
+        <label for="brand-tone" class="block text-xs font-medium text-slate-700">Brand Tone</label>
+        <input id="brand-tone" value="polite, empathetic, concise" class="w-full mt-1 bg-white border border-slate-300 rounded-lg px-3 py-1.5 text-xs" />
+      </div>
+      <div class="flex items-center justify-between pt-2">
+        <span id="brand-save-msg" class="text-xs text-emerald-700 font-medium"></span>
+        <button onclick="saveBrandConfig()" class="px-4 py-2 rounded-lg bg-teal-700 hover:bg-teal-800 text-white text-xs font-semibold">Save Brand Rules</button>
       </div>
     </main>
+
   </div>
 
   <script>
@@ -149,13 +310,35 @@
     let activeTakeover = false;
     let simConvId = null;
 
+    const STATE_BADGES = {
+      RESOLVED: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+      HANDED_TO_OPS: 'bg-amber-50 text-amber-800 border-amber-200',
+      OPTED_OUT: 'bg-rose-50 text-rose-700 border-rose-200',
+      CLOSED_POLITELY: 'bg-slate-100 text-slate-700 border-slate-300',
+      AWAITING_CONFIRM: 'bg-sky-50 text-sky-700 border-sky-200',
+      REMINDER_SENT: 'bg-amber-50 text-amber-700 border-amber-200',
+      CONTACTED: 'bg-slate-100 text-slate-700 border-slate-200',
+      COLLECTING: 'bg-slate-100 text-slate-700 border-slate-200',
+    };
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
+    }
+
     function switchTab(tab) {
-      document.getElementById('view-ops').classList.toggle('hidden', tab !== 'ops');
-      document.getElementById('view-sim').classList.toggle('hidden', tab !== 'sim');
-      document.getElementById('view-sim').classList.toggle('grid', tab === 'sim');
-      document.getElementById('tab-ops').className = tab === 'ops' ? 'px-3 py-1.5 rounded-lg text-sm font-medium bg-indigo-600 text-white' : 'px-3 py-1.5 rounded-lg text-sm font-medium bg-slate-800 text-slate-300';
-      document.getElementById('tab-sim').className = tab === 'sim' ? 'px-3 py-1.5 rounded-lg text-sm font-medium bg-indigo-600 text-white' : 'px-3 py-1.5 rounded-lg text-sm font-medium bg-slate-800 text-slate-300';
+      ['ops', 'sim', 'brands'].forEach(t => {
+        const view = document.getElementById('view-' + t);
+        const btn = document.getElementById('tab-' + t);
+        const active = t === tab;
+        view.classList.toggle('hidden', !active);
+        if (t === 'ops' || t === 'sim') view.classList.toggle('grid', active);
+        btn.setAttribute('aria-selected', String(active));
+        btn.className = active
+          ? 'px-3 py-1.5 rounded-md text-xs font-medium transition-colors bg-white text-slate-900 shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600'
+          : 'px-3 py-1.5 rounded-md text-xs font-medium transition-colors text-slate-600 hover:text-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-600';
+      });
       if (tab === 'ops') { loadMetrics(); loadConversations(); }
+      if (tab === 'brands') { loadBrandConfig(); }
     }
 
     async function loadMetrics() {
@@ -165,37 +348,53 @@
       document.getElementById('kpi-resolved').textContent = m.resolved;
       document.getElementById('kpi-rescued').textContent = m.rescued_pct + '%';
       document.getElementById('kpi-ttr').textContent = m.median_ttr_minutes + 'm';
-      document.getElementById('kpi-saved').textContent = '₹' + m.rto_saved_inr;
+      document.getElementById('kpi-saved').textContent = '₹' + Number(m.rto_saved_inr).toLocaleString('en-IN');
       document.getElementById('kpi-cost').textContent = '₹' + Number(m.cost_per_rescue_inr).toFixed(2);
     }
 
     async function loadConversations() {
       const st = document.getElementById('filter-status').value;
       const lg = document.getElementById('filter-lang').value;
+      const br = document.getElementById('filter-brand').value.trim();
       const qs = new URLSearchParams();
       if (st) qs.set('status', st);
       if (lg) qs.set('language', lg);
+      if (br) qs.set('brand', br);
       const res = await fetch('/api/ops/conversations?' + qs.toString());
       const data = await res.json();
+      document.getElementById('queue-count').textContent = `${data.items.length} items`;
+
       const el = document.getElementById('conv-list');
       el.innerHTML = '';
       if (!data.items.length) {
-        el.innerHTML = '<div class="text-xs text-slate-400 p-4 text-center border border-dashed border-slate-800 rounded-lg">No conversations yet. Click <b>Sync NDRs</b> above to load 20 NDRs or use <b>WhatsApp Simulator</b>.</div>';
+        el.innerHTML = '<div class="p-8 text-center text-xs text-slate-500">No conversations match.<br/>Click <b>Sync NDRs</b> above or use <b>WhatsApp Simulator</b>.</div>';
         return;
       }
+
       for (const c of data.items) {
         const urgent = (c.attempt_number || 1) >= 2;
-        const card = document.createElement('div');
-        card.className = `p-2.5 rounded-lg border cursor-pointer ${c.id === activeConvId ? 'bg-slate-800 border-indigo-500' : 'bg-slate-950 border-slate-800 hover:border-slate-700'}`;
-        card.onclick = () => selectConversation(c.id);
-        card.innerHTML = `
-          <div class="flex justify-between items-center text-xs font-semibold">
-            <span>${c.awb} ${urgent ? '<span class="text-rose-400 ml-1">ATTEMPT #2</span>' : ''}</span>
-            <span class="px-1.5 py-0.5 rounded bg-slate-800 text-slate-300">${c.state}</span>
+        const selected = c.id === activeConvId;
+        const badgeCls = STATE_BADGES[c.state] || 'bg-slate-100 text-slate-700 border-slate-200';
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.setAttribute('role', 'option');
+        btn.setAttribute('aria-selected', String(selected));
+        btn.onclick = () => selectConversation(c.id);
+        btn.className = `w-full text-left p-3 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-teal-600 ${selected ? 'bg-teal-50/70 border-l-4 border-l-teal-700' : 'hover:bg-slate-50'}`;
+        btn.innerHTML = `
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-1.5 min-w-0">
+              <span class="font-mono text-xs font-semibold text-slate-900 truncate">${escapeHtml(c.awb)}</span>
+              ${urgent ? '<span class="px-1.5 py-0.5 rounded text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 shrink-0">ATTEMPT #2</span>' : ''}
+            </div>
+            <span class="px-2 py-0.5 rounded-full text-[10px] font-medium border shrink-0 ${badgeCls}">${escapeHtml(c.state)}</span>
           </div>
-          <div class="text-xs text-slate-400 mt-1">${c.brand} • ${c.reason_code} • ${c.language}</div>
+          <div class="flex items-center justify-between text-[11px] text-slate-500 mt-1.5">
+            <span class="truncate">${escapeHtml(c.brand)} • ${escapeHtml(c.reason_code)}</span>
+            <span class="font-mono uppercase shrink-0 ml-2">${escapeHtml(c.language)}</span>
+          </div>
         `;
-        el.appendChild(card);
+        el.appendChild(btn);
       }
     }
 
@@ -205,28 +404,52 @@
       const data = await res.json();
       const c = data.conversation;
       activeTakeover = Boolean(c.human_takeover);
-      document.getElementById('active-awb').textContent = `${c.awb} (${c.brand})`;
+
+      document.getElementById('active-awb').textContent = `${c.awb} — ${c.brand}`;
       document.getElementById('active-meta').textContent = `${c.reason_code} • State: ${c.state} • Outcome: ${c.outcome_action || 'pending'}`;
+
       const btn = document.getElementById('btn-takeover');
       btn.classList.remove('hidden');
-      btn.textContent = activeTakeover ? 'AI Paused (Takeover Active)' : 'Human Takeover';
+      if (activeTakeover) {
+        btn.textContent = 'Takeover Active (Resume AI)';
+        btn.className = 'shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-100 text-amber-900 border border-amber-300 hover:bg-amber-200';
+      } else {
+        btn.textContent = 'Human Takeover';
+        btn.className = 'shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-700 border border-slate-300 hover:bg-slate-50';
+      }
 
       const msgBox = document.getElementById('ops-messages');
       msgBox.innerHTML = '';
       for (const m of data.messages) {
         const isCust = m.sender === 'customer';
+        const isHuman = m.sender === 'ops_human';
         const div = document.createElement('div');
         div.className = `flex ${isCust ? 'justify-start' : 'justify-end'}`;
-        div.innerHTML = `<div class="max-w-[80%] rounded-xl px-3 py-2 text-xs ${isCust ? 'bg-slate-800 text-slate-100' : m.sender === 'ops_human' ? 'bg-amber-600/30 border border-amber-500/40' : 'bg-indigo-600 text-white'}"><div class="text-[10px] opacity-70 mb-0.5">${m.sender}</div>${m.text_masked}</div>`;
+        const bubbleCls = isCust
+          ? 'bg-white border border-slate-200 text-slate-900'
+          : isHuman
+            ? 'bg-amber-50 border border-amber-300 text-amber-950'
+            : 'bg-teal-700 text-white';
+        const label = isCust ? 'Customer' : isHuman ? 'Ops Agent' : 'AI Agent';
+        div.innerHTML = `
+          <div class="max-w-[82%] rounded-xl px-3.5 py-2 text-xs shadow-sm ${bubbleCls}">
+            <div class="text-[10px] font-semibold opacity-75 mb-0.5">${label}</div>
+            <div class="leading-relaxed">${escapeHtml(m.text_masked)}</div>
+          </div>`;
         msgBox.appendChild(div);
       }
+      msgBox.scrollTop = msgBox.scrollHeight;
 
       const tl = document.getElementById('timeline-list');
       tl.innerHTML = '';
       for (const ev of data.timeline) {
         const item = document.createElement('div');
-        item.className = 'p-2 rounded bg-slate-950 border border-slate-800';
-        item.innerHTML = `<div class="font-semibold text-indigo-300">${ev.event_type}</div><div class="text-slate-400 mt-0.5">${ev.detail}</div>`;
+        item.className = 'relative pl-4 pb-3 border-l border-slate-200 last:pb-0';
+        item.innerHTML = `
+          <span class="w-2 h-2 rounded-full bg-teal-600 absolute -left-[4.5px] top-1"></span>
+          <div class="font-mono text-[11px] font-semibold text-slate-800">${escapeHtml(ev.event_type)}</div>
+          <div class="text-[11px] text-slate-500 mt-0.5">${escapeHtml(ev.detail)}</div>
+        `;
         tl.appendChild(item);
       }
       loadConversations();
@@ -252,12 +475,18 @@
     }
 
     async function syncNdrs() {
-      const res = await fetch('/api/ndr/sync', { method: 'POST' });
-      const data = await res.json();
-      await loadMetrics();
-      await loadConversations();
-      if (data.conversations_started > 0) {
-        document.getElementById('active-meta').textContent = `Synced ${data.synced} NDRs (${data.conversations_started} new chats opened)`;
+      const btn = document.getElementById('btn-sync');
+      btn.disabled = true;
+      btn.classList.add('opacity-70');
+      try {
+        const res = await fetch('/api/ndr/sync', { method: 'POST' });
+        const data = await res.json();
+        document.getElementById('sync-status').textContent = `Synced ${data.synced} (${data.conversations_started} new)`;
+        await loadMetrics();
+        await loadConversations();
+      } finally {
+        btn.disabled = false;
+        btn.classList.remove('opacity-70');
       }
     }
 
@@ -276,7 +505,13 @@
       document.getElementById('btn-noreply').classList.remove('hidden');
       document.getElementById('sim-messages').innerHTML = '';
       appendSimMsg('agent', data.messages[0].text);
-      document.getElementById('sim-state').textContent = 'State: CONTACTED';
+      document.getElementById('sim-state').textContent = `${data.awb} • CONTACTED`;
+    }
+
+    function quickFill(txt) {
+      const input = document.getElementById('sim-input');
+      input.value = txt;
+      input.focus();
     }
 
     async function sendSimMessage(e) {
@@ -308,9 +543,28 @@
       const isCust = sender === 'customer';
       const div = document.createElement('div');
       div.className = `flex ${isCust ? 'justify-end' : 'justify-start'}`;
-      div.innerHTML = `<div class="max-w-[80%] rounded-xl px-3 py-2 text-sm ${isCust ? 'bg-emerald-600 text-white' : 'bg-slate-800 text-slate-100'}">${text}</div>`;
+      div.innerHTML = `<div class="max-w-[78%] rounded-lg px-3 py-2 text-xs shadow-sm leading-relaxed ${isCust ? 'bg-[#D9FDD3] text-slate-900' : 'bg-white text-slate-900'}">${escapeHtml(text)}</div>`;
       box.appendChild(div);
       box.scrollTop = box.scrollHeight;
+    }
+
+    async function loadBrandConfig() {
+      const b = document.getElementById('brand-name').value.trim() || 'Wakefit';
+      const res = await fetch('/api/brands/' + encodeURIComponent(b));
+      const cfg = await res.json();
+      document.getElementById('brand-tone').value = cfg.tone || '';
+      document.getElementById('brand-save-msg').textContent = '';
+    }
+
+    async function saveBrandConfig() {
+      const b = document.getElementById('brand-name').value.trim() || 'Wakefit';
+      const tone = document.getElementById('brand-tone').value.trim();
+      await fetch('/api/brands/' + encodeURIComponent(b), {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ brand: b, tone })
+      });
+      document.getElementById('brand-save-msg').textContent = `Saved rules for ${b}`;
     }
 
     loadMetrics();
