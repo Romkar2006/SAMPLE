@@ -10,7 +10,8 @@ from typing import Any, Optional
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
-from backend.contracts import BrandConfig, ConvState
+from backend.agent.orchestrator import NDROrchestrator
+from backend.contracts import BrandConfig, ConvState, NDREvent
 from backend.db.repository import NDRRepository
 from backend.tms.client import TMSClient, TMSClientError, normalize_tms_ndr
 
@@ -103,14 +104,27 @@ async def update_brand_config(
     return cfg
 
 
+async def _seed_conversation_if_missing(repo: NDRRepository, ndr: NDREvent) -> bool:
+    if repo.has_conversation_for_awb(ndr.awb):
+        return False
+    orchestrator = NDROrchestrator()
+    turn = await orchestrator.start_conversation(ndr, brand_config=repo.get_brand_config(ndr.brand))
+    conv_id = repo.create_conversation(ndr, state=turn.state)
+    repo.add_message(conv_id, "agent", turn.reply_text)
+    repo.add_shipment_event(ndr.awb, "NDR_FETCHED", f"Reason: {ndr.reason_code.value}, Attempt: {ndr.attempt_number}")
+    repo.add_shipment_event(ndr.awb, "CHAT_STARTED", f"Conversation {conv_id} opened")
+    return True
+
+
 @router.post("/ndr/sync")
 async def sync_ndrs(
     limit: int = 20,
     repo: NDRRepository = Depends(get_repo),
 ) -> dict[str, Any]:
-    """Poll open NDRs from TMS sandbox, or seed from local ndr_events.jsonl if no API key."""
+    """Poll open NDRs from TMS sandbox (or local ndr_events.jsonl) and open conversations."""
     api_key = os.getenv("TMS_API_KEY", "").strip()
     synced = 0
+    started = 0
     if api_key:
         base_url = os.getenv("TMS_BASE_URL", "https://d2fx6o52qv8n2b.cloudfront.net")
         tms = TMSClient(base_url=base_url, api_key=api_key)
@@ -120,7 +134,9 @@ async def sync_ndrs(
                 ndr = normalize_tms_ndr(raw)
                 repo.upsert_ndr(ndr)
                 synced += 1
-            return {"source": "tms_sandbox", "synced": synced}
+                if await _seed_conversation_if_missing(repo, ndr):
+                    started += 1
+            return {"source": "tms_sandbox", "synced": synced, "conversations_started": started}
         except TMSClientError as exc:
             raise HTTPException(status_code=502, detail=str(exc)) from exc
 
@@ -133,4 +149,6 @@ async def sync_ndrs(
                 ndr = normalize_tms_ndr(json.loads(line))
                 repo.upsert_ndr(ndr)
                 synced += 1
-    return {"source": "local_seed", "synced": synced}
+                if await _seed_conversation_if_missing(repo, ndr):
+                    started += 1
+    return {"source": "local_seed", "synced": synced, "conversations_started": started}

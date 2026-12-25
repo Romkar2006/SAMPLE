@@ -179,6 +179,10 @@
       const data = await res.json();
       const el = document.getElementById('conv-list');
       el.innerHTML = '';
+      if (!data.items.length) {
+        el.innerHTML = '<div class="text-xs text-slate-400 p-4 text-center border border-dashed border-slate-800 rounded-lg">No conversations yet. Click <b>Sync NDRs</b> above to load 20 NDRs or use <b>WhatsApp Simulator</b>.</div>';
+        return;
+      }
       for (const c of data.items) {
         const urgent = (c.attempt_number || 1) >= 2;
         const card = document.createElement('div');
@@ -248,9 +252,13 @@
     }
 
     async function syncNdrs() {
-      await fetch('/api/ndr/sync', { method: 'POST' });
-      loadMetrics();
-      loadConversations();
+      const res = await fetch('/api/ndr/sync', { method: 'POST' });
+      const data = await res.json();
+      await loadMetrics();
+      await loadConversations();
+      if (data.conversations_started > 0) {
+        document.getElementById('active-meta').textContent = `Synced ${data.synced} NDRs (${data.conversations_started} new chats opened)`;
+      }
     }
 
     async function startSim() {
@@ -307,6 +315,12 @@
 
     loadMetrics();
     loadConversations();
+    setInterval(() => {
+      if (!document.getElementById('view-ops').classList.contains('hidden')) {
+        loadMetrics();
+        loadConversations();
+      }
+    }, 5000);
   </script>
 </body>
 </html>

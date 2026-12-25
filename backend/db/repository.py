@@ -74,6 +74,10 @@ class NDRRepository:
         row = self.conn.execute("SELECT * FROM conversations WHERE id = ?", (conv_id,)).fetchone()
         return dict(row) if row else None
 
+    def has_conversation_for_awb(self, awb: str) -> bool:
+        row = self.conn.execute("SELECT 1 FROM conversations WHERE awb = ? LIMIT 1", (awb,)).fetchone()
+        return row is not None
+
     def update_conversation_state(
         self,
         conv_id: str,
