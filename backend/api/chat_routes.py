@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import uuid
 from typing import Any, Optional
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -61,17 +62,23 @@ async def start_chat(
                 items = page_data.get("items") or page_data.get("data") or page_data.get("ndrs") or []
                 for raw in items:
                     cand = normalize_tms_ndr(raw)
+                    if repo.is_opted_out(cand.awb):
+                        continue
                     if cand.reason_code == req.reason_code:
                         ndr = cand
                         break
                 if not ndr and items:
-                    ndr = normalize_tms_ndr(items[0])
+                    for raw in items:
+                        cand = normalize_tms_ndr(raw)
+                        if not repo.is_opted_out(cand.awb):
+                            ndr = cand
+                            break
             if ndr:
                 repo.upsert_ndr(ndr)
         except TMSClientError:
             ndr = None
     if not ndr:
-        awb = safe_awb or f"DLVDEMO{os.getpid()}"
+        awb = safe_awb or f"DLVDEMO{uuid.uuid4().hex[:6].upper()}"
         ndr = NDREvent(
             awb=awb,
             brand=req.brand,
