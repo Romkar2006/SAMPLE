@@ -106,3 +106,26 @@ def test_deterministic_idempotency_key():
     k1 = make_idempotency_key("AWB1", "reattempt", {"slot": "morning", "date": "2026-12-26"})
     k2 = make_idempotency_key("AWB1", "reattempt", {"date": "2026-12-26", "slot": "morning"})
     assert k1 == k2
+
+
+@pytest.mark.asyncio
+async def test_get_ndr_by_awb_filters_matching_awb():
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/v1/ndr":
+            page = request.url.params.get("page", "1")
+            if page == "1":
+                return httpx.Response(
+                    200,
+                    json={
+                        "items": [{"awb": "WRONG_FIRST_AWB"}, {"awb": "OTHER_AWB"}],
+                        "next_page": 2,
+                    },
+                )
+            return httpx.Response(200, json={"items": [{"awb": "TARGET_AWB", "status": "open"}]})
+        return httpx.Response(404)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http_client:
+        client = TMSClient("https://tms.local", "key-1", http_client=http_client, base_backoff=0.01)
+        item = await client.get_ndr_by_awb("TARGET_AWB")
+        assert item is not None
+        assert item["awb"] == "TARGET_AWB"

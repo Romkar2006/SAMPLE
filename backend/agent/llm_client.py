@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import os
+import re
+from typing import Any
 
 import httpx
 
@@ -93,3 +96,29 @@ class LLMClient:
         ct = int(usage.get("completion_tokens", 45))
         cost_inr = round((pt * 0.000013) + (ct * 0.00005), 4)
         return text, cost_inr, pt, ct
+
+    async def extract_intent(
+        self,
+        system_prompt: str,
+        user_prompt: str,
+    ) -> tuple[dict[str, Any], float, int, int]:
+        """Extract structured NDR intent/slots as JSON when deterministic regexes miss."""
+        if not self.has_live_llm:
+            return {}, 0.0, 0, 0
+
+        raw_text, cost, pt, ct = await self.generate_reply(
+            system_prompt=system_prompt,
+            user_prompt=user_prompt,
+            fallback_text="",
+        )
+        if not raw_text:
+            return {}, cost, pt, ct
+
+        m = re.search(r"\{.*\}", raw_text, re.DOTALL)
+        if not m:
+            return {}, cost, pt, ct
+        try:
+            parsed = json.loads(m.group(0))
+            return (parsed if isinstance(parsed, dict) else {}), cost, pt, ct
+        except ValueError:
+            return {}, cost, pt, ct
