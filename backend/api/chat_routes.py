@@ -13,7 +13,7 @@ from backend.agent.orchestrator import NDROrchestrator
 from backend.contracts import ConvState, ExtractedOutcome, Language, NDREvent, ReasonCode
 from backend.db.repository import NDRRepository
 from backend.safety.pii import mask_pii
-from backend.tms.client import TMSClient, TMSClientError, validate_awb
+from backend.tms.client import TMSClient, TMSClientError, normalize_tms_ndr, validate_awb
 from backend.tms.writeback import WriteBackService
 
 router = APIRouter(prefix="/api/chat", tags=["chat-simulator"])
@@ -47,6 +47,29 @@ async def start_chat(
         except TMSClientError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
     ndr = repo.get_ndr(safe_awb) if safe_awb else None
+    api_key = os.getenv("TMS_API_KEY", "").strip()
+    base_url = os.getenv("TMS_BASE_URL", "https://d2fx6o52qv8n2b.cloudfront.net")
+    if not ndr and api_key:
+        tms = TMSClient(base_url=base_url, api_key=api_key)
+        try:
+            if safe_awb:
+                raw_ndr = await tms.get_ndr_by_awb(safe_awb)
+                if raw_ndr:
+                    ndr = normalize_tms_ndr(raw_ndr)
+            else:
+                page_data = await tms.get_ndr_page(status="open", page=1, per_page=10)
+                items = page_data.get("items") or page_data.get("data") or page_data.get("ndrs") or []
+                for raw in items:
+                    cand = normalize_tms_ndr(raw)
+                    if cand.reason_code == req.reason_code:
+                        ndr = cand
+                        break
+                if not ndr and items:
+                    ndr = normalize_tms_ndr(items[0])
+            if ndr:
+                repo.upsert_ndr(ndr)
+        except TMSClientError:
+            ndr = None
     if not ndr:
         awb = safe_awb or f"DLVDEMO{os.getpid()}"
         ndr = NDREvent(
@@ -181,3 +204,43 @@ async def simulate_no_reply(conv_id: str, repo: NDRRepository = Depends(get_repo
         repo.add_shipment_event(ndr.awb, "NO_REPLY_ESCALATION", res.handoff_reason)
     repo.update_conversation_state(conv_id, res.state, handoff_reason=res.handoff_reason, handoff_summary=res.handoff_summary)
     return {"state": res.state.value, "messages": [{"sender": "agent", "text": res.reply_text}]}
+
+
+class WhatsAppWebhookRequest(BaseModel):
+    awb: str = Field(min_length=3, max_length=64)
+    text: str = Field(min_length=1, max_length=2000)
+
+
+@router.post("/webhook/whatsapp")
+async def whatsapp_inbound_webhook(
+    req: WhatsAppWebhookRequest,
+    repo: NDRRepository = Depends(get_repo),
+) -> dict[str, Any]:
+    """Real-time inbound WhatsApp BSP webhook routing directly into NDROrchestrator."""
+    safe_awb = validate_awb(req.awb)
+    convs = repo.list_conversations()
+    conv = next((c for c in convs if c["awb"] == safe_awb), None)
+    if not conv:
+        started = await start_chat(ChatStartRequest(awb=safe_awb), repo=repo)
+        conv_id = started["conversation_id"]
+    else:
+        conv_id = conv["id"]
+    result = await send_chat_message(conv_id=conv_id, req=ChatMessageRequest(text=req.text), repo=repo)
+
+    wa_send_url = os.getenv("WHATSAPP_SEND_WEBHOOK_URL", "").strip()
+    if wa_send_url and result.get("messages"):
+        import httpx
+
+        token = os.getenv("WHATSAPP_API_TOKEN", "").strip()
+        headers = {"Authorization": f"Bearer {token}"} if token else {}
+        try:
+            async with httpx.AsyncClient(timeout=5.0) as hc:
+                wr = await hc.post(
+                    wa_send_url,
+                    json={"awb": safe_awb, "text": result["messages"][0]["text"]},
+                    headers=headers,
+                )
+            repo.add_shipment_event(safe_awb, "WHATSAPP_OUTBOUND_SENT", f"HTTP {wr.status_code}")
+        except Exception as exc:
+            repo.add_shipment_event(safe_awb, "WHATSAPP_OUTBOUND_FAILED", str(exc))
+    return result

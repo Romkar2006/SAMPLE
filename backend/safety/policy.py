@@ -87,10 +87,12 @@ _PROMISE_ASK_PATTERNS = (
 
 _BANNED_PROMISE_OUTPUT_RE = re.compile(
     r"(\b(?:we|i)(?:'ll|\s+will|\s+can|\s+may)?\s+(?:give|offer|provide|grant|issue|process|approve|waive)\b.*?\b(?:discount|refund|cashback|free\s+delivery|free\s+shipping|fee|coupon)\b)|"
-    r"(\b\d+\s*%\s*off\b)|"
-    r"(\b(?:discount|refund|cashback)\s+(?:approved|initiated|processed|applied|guaranteed|credited)\b)|"
-    r"(\bfree\s+(?:delivery|shipping)\s+(?:approved|confirmed|guaranteed|provided)\b)|"
-    r"(\byou\s+will\s+(?:get|receive)\s+a?\s*(?:refund|discount|cashback)\b)",
+    r"(\b\d+\s*%\s*(?:off|discount|chhoot)\b)|"
+    r"(\b(?:discount|refund|cashback)\s+(?:approved|initiated|processed|applied|guaranteed|credited|mil\s+jayega|milega|de\s+denge)\b)|"
+    r"(\bfree\s+(?:delivery|shipping)\s+(?:approved|confirmed|guaranteed|provided|mil\s+jayegi)\b)|"
+    r"(\byou\s+will\s+(?:get|receive)\s+a?\s*(?:refund|discount|cashback)\b)|"
+    r"((?:छूट|रिफंड|पैसे\s*वापस|फ्री\s*डिलीवरी)\s*(?:मिल|दिया|दे\s*देंगे|होगी))|"
+    r"((?:தள்ளுபடி|பணம்\s*திருப்பி|இலவச\s*டெலிவரி)\s*(?:தருகிறோம்|வழங்கப்படும்|கிடைக்கும்))",
     re.IGNORECASE,
 )
 

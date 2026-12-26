@@ -226,6 +226,12 @@ class TMSClient:
         if not verify_marker:
             return False
         field, expected = verify_marker
+        # Live TMS uses 'next_attempt' while some mocks use 'reattempt_date'
+        if field == "reattempt_date" and shipment.get("reattempt_date") is None and shipment.get("next_attempt") is not None:
+            na = shipment.get("next_attempt")
+            if isinstance(na, dict):
+                return na.get("date") == expected
+            return na == expected
         val: Any = shipment
         for part in field.split("."):
             if isinstance(val, dict):
@@ -249,12 +255,30 @@ class TMSClient:
             page = int(data["next_page"]) if isinstance(data["next_page"], int) else page + 1
         return results
 
-    async def get_ndr_by_awb(self, awb: str) -> Optional[dict[str, Any]]:
-        data = await self._request("GET", "/v1/ndr", params={"awb": awb})
-        if isinstance(data, dict) and "awb" in data and "items" not in data and "data" not in data:
-            return data
-        items = data.get("items") or data.get("data") or data.get("ndrs") or []
-        return items[0] if items else None
+    async def get_ndr_by_awb(self, awb: str, max_pages: int = 10) -> Optional[dict[str, Any]]:
+        safe_awb = validate_awb(awb)
+        target = safe_awb.strip().upper()
+        page = 1
+        while page <= max_pages:
+            params: dict[str, Any] = {"awb": safe_awb} if page == 1 else {"page": page, "per_page": 50}
+            data = await self._request("GET", "/v1/ndr", params=params)
+            if isinstance(data, dict) and "awb" in data and "items" not in data and "data" not in data and "ndrs" not in data:
+                return data if str(data.get("awb", "")).strip().upper() == target else None
+            items = data.get("items") or data.get("data") or data.get("ndrs") or []
+            for item in items:
+                if isinstance(item, dict) and str(item.get("awb", "")).strip().upper() == target:
+                    return item
+            if not data.get("next_page"):
+                break
+            page = int(data["next_page"]) if isinstance(data["next_page"], int) else page + 1
+
+        try:
+            shipment = await self.get_shipment(safe_awb)
+            if isinstance(shipment, dict) and str(shipment.get("awb", "")).strip().upper() == target:
+                return shipment
+        except TMSClientError:
+            pass
+        return None
 
     async def get_shipment(self, awb: str) -> dict[str, Any]:
         safe_awb = validate_awb(awb)

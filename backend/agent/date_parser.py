@@ -3,12 +3,108 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any, Optional
 
 from backend.contracts import Slot
 
 IST = timezone(timedelta(hours=5, minutes=30))
+
+_MONTH_MAP = {
+    "jan": 1, "january": 1,
+    "feb": 2, "february": 2,
+    "mar": 3, "march": 3,
+    "apr": 4, "april": 4,
+    "may": 5,
+    "jun": 6, "june": 6,
+    "jul": 7, "july": 7,
+    "aug": 8, "august": 8,
+    "sep": 9, "sept": 9, "september": 9,
+    "oct": 10, "october": 10,
+    "nov": 11, "november": 11,
+    "dec": 12, "december": 12,
+}
+
+
+def _parse_explicit_date(text: str, now: datetime) -> Optional[date]:
+    """Parse explicit calendar dates like '28 Dec', 'Dec 28', '28/12', or '2026-12-28'."""
+    m_iso = re.search(r"\b(20\d{2})-(\d{1,2})-(\d{1,2})\b", text)
+    if m_iso:
+        try:
+            return date(int(m_iso.group(1)), int(m_iso.group(2)), int(m_iso.group(3)))
+        except ValueError:
+            return None
+
+    m_dmy = re.search(r"\b(\d{1,2})(?:st|nd|rd|th)?\s+([A-Za-z]{3,9})(?:\s+(20\d{2}))?\b", text)
+    if m_dmy and m_dmy.group(2).lower() in _MONTH_MAP:
+        day = int(m_dmy.group(1))
+        month = _MONTH_MAP[m_dmy.group(2).lower()]
+        year = int(m_dmy.group(3)) if m_dmy.group(3) else now.year
+        try:
+            parsed = date(year, month, day)
+            if not m_dmy.group(3) and (now.date() - parsed).days > 300:
+                parsed = date(year + 1, month, day)
+            return parsed
+        except ValueError:
+            return None
+
+    m_mdy = re.search(r"\b([A-Za-z]{3,9})\s+(\d{1,2})(?:st|nd|rd|th)?(?:,?\s+(20\d{2}))?\b", text)
+    if m_mdy and m_mdy.group(1).lower() in _MONTH_MAP:
+        month = _MONTH_MAP[m_mdy.group(1).lower()]
+        day = int(m_mdy.group(2))
+        year = int(m_mdy.group(3)) if m_mdy.group(3) else now.year
+        try:
+            parsed = date(year, month, day)
+            if not m_mdy.group(3) and (now.date() - parsed).days > 300:
+                parsed = date(year + 1, month, day)
+            return parsed
+        except ValueError:
+            return None
+
+    m_slash = re.search(r"\b(\d{1,2})[/-](\d{1,2})(?:[/-](20\d{2}|\d{2}))?\b", text)
+    if m_slash:
+        day = int(m_slash.group(1))
+        month = int(m_slash.group(2))
+        raw_y = m_slash.group(3)
+        year = int(raw_y) + 2000 if raw_y and len(raw_y) == 2 else (int(raw_y) if raw_y else now.year)
+        try:
+            parsed = date(year, month, day)
+            if not raw_y and (now.date() - parsed).days > 300:
+                parsed = date(year + 1, month, day)
+            return parsed
+        except ValueError:
+            return None
+
+    return None
+
+
+def _slot_from_clock_time(lower: str) -> Optional[Slot]:
+    """Map explicit clock times (e.g. '2 pm', '11:30 am', '15:00') to morning/afternoon/evening."""
+    m_12h = re.search(r"\b(\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)\b", lower)
+    if m_12h:
+        hour = int(m_12h.group(1))
+        meridiem = m_12h.group(3).replace(".", "")
+        if 1 <= hour <= 12:
+            if meridiem == "pm" and hour < 12:
+                hour += 12
+            elif meridiem == "am" and hour == 12:
+                hour = 0
+            if hour < 12:
+                return Slot.MORNING
+            if hour < 17:
+                return Slot.AFTERNOON
+            return Slot.EVENING
+
+    m_24h = re.search(r"\b([01]?\d|2[0-3]):([0-5]\d)\b", lower)
+    if m_24h:
+        hour = int(m_24h.group(1))
+        if hour < 12:
+            return Slot.MORNING
+        if hour < 17:
+            return Slot.AFTERNOON
+        return Slot.EVENING
+
+    return None
 
 
 def parse_reattempt_request(text: str, now_ist: Optional[datetime] = None) -> dict[str, Any]:
@@ -48,6 +144,7 @@ def parse_reattempt_request(text: str, now_ist: Optional[datetime] = None) -> di
                 "friday": 4, "fri": 4, "shukravar": 4,
                 "saturday": 5, "sat": 5, "shanivar": 5,
             }
+            matched_weekday = False
             for wname, widx in weekdays.items():
                 if re.search(rf"\b{wname}\b", lower):
                     diff = (widx - now.weekday()) % 7
@@ -55,15 +152,26 @@ def parse_reattempt_request(text: str, now_ist: Optional[datetime] = None) -> di
                         day_offset = diff
                     else:
                         out_of_range = True
+                    matched_weekday = True
                     break
 
-    slot: Optional[Slot] = None
-    if re.search(r"\b(morning|subah|am)\b", lower) or "सुबह" in text or "காலை" in text:
-        slot = Slot.MORNING
-    elif re.search(r"\b(afternoon|dopahar)\b", lower) or "दोपहर" in text or "மதியம்" in text:
-        slot = Slot.AFTERNOON
-    elif re.search(r"\b(evening|shaam|sham|pm)\b", lower) or "शाम" in text or "மாலை" in text:
-        slot = Slot.EVENING
+            if not matched_weekday:
+                explicit_date = _parse_explicit_date(text, now)
+                if explicit_date is not None:
+                    diff = (explicit_date - now.date()).days
+                    if 0 <= diff <= 3:
+                        day_offset = diff
+                    else:
+                        out_of_range = True
+
+    slot: Optional[Slot] = _slot_from_clock_time(lower)
+    if slot is None:
+        if re.search(r"\b(morning|subah|am)\b", lower) or "सुबह" in text or "காலை" in text:
+            slot = Slot.MORNING
+        elif re.search(r"\b(afternoon|dopahar)\b", lower) or "दोपहर" in text or "மதியம்" in text:
+            slot = Slot.AFTERNOON
+        elif re.search(r"\b(evening|shaam|sham|pm)\b", lower) or "शाम" in text or "மாலை" in text:
+            slot = Slot.EVENING
 
     date_str: Optional[str] = None
     if day_offset is not None:

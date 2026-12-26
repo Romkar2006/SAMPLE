@@ -397,6 +397,19 @@ class NDRRepository:
             except Exception:
                 continue
 
+        rescued_rows = self.conn.execute(
+            """
+            SELECT brand FROM conversations
+            WHERE state = 'RESOLVED' AND outcome_action IN ('reattempt', 'address_update', 'prepaid')
+            """
+        ).fetchall()
+        brand_cost_cache: dict[str, float] = {}
+        rto_saved_inr = 0.0
+        for rr in rescued_rows:
+            b = rr["brand"]
+            if b not in brand_cost_cache:
+                brand_cost_cache[b] = self.get_brand_config(b).rto_freight_cost_inr
+            rto_saved_inr += brand_cost_cache[b]
         rescued_pct = round((rescued / total) * 100.0, 1) if total else 0.0
         cost_per_rescue = round(cost_row / rescued, 2) if rescued else 0.0
         return {
@@ -405,7 +418,7 @@ class NDRRepository:
             "rescued": rescued,
             "rescued_pct": rescued_pct,
             "median_ttr_minutes": round(statistics.median(ttrs), 2) if ttrs else 0.0,
-            "rto_saved_inr": rescued * 175,
+            "rto_saved_inr": round(rto_saved_inr, 2),
             "total_cost_inr": round(float(cost_row), 2),
             "cost_per_rescue_inr": cost_per_rescue,
         }
@@ -414,11 +427,19 @@ class NDRRepository:
         row = self.conn.execute("SELECT * FROM brand_configs WHERE brand = ?", (brand,)).fetchone()
         if not row:
             return BrandConfig(brand=brand)
+        extra = json.loads(row["languages_json"])
+        rto_cost = 175.0
+        if isinstance(extra, dict):
+            langs = extra.get("languages", ["en", "hi", "hinglish", "ta"])
+            rto_cost = float(extra.get("rto_freight_cost_inr", 175.0))
+        else:
+            langs = extra
         return BrandConfig(
             brand=row["brand"],
             tone=row["tone"],
+            rto_freight_cost_inr=rto_cost,
             allowed_actions=json.loads(row["allowed_actions_json"]),
-            languages=json.loads(row["languages_json"]),
+            languages=langs,
         )
 
     def upsert_brand_config(self, cfg: BrandConfig) -> None:
@@ -437,7 +458,12 @@ class NDRRepository:
                     cfg.brand,
                     cfg.tone,
                     json.dumps([a.value for a in cfg.allowed_actions]),
-                    json.dumps([l.value for l in cfg.languages]),
+                    json.dumps(
+                        {
+                            "languages": [l.value for l in cfg.languages],
+                            "rto_freight_cost_inr": cfg.rto_freight_cost_inr,
+                        }
+                    ),
                 ),
             )
             self.conn.commit()

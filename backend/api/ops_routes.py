@@ -127,6 +127,26 @@ async def get_ops_dispatch_plan(
     return repo.get_dispatch_plan(pincode=pincode, slot=slot)
 
 
+class VoiceCallbackRequest(BaseModel):
+    awb: str = Field(min_length=3, max_length=64)
+    call_status: str = Field(min_length=1, max_length=64)
+    dtmf_digit: Optional[str] = Field(default=None, max_length=8)
+
+
+@router.post("/ops/webhook/voice/status")
+async def voice_status_callback(
+    req: VoiceCallbackRequest,
+    repo: NDRRepository = Depends(get_repo),
+) -> dict[str, Any]:
+    """Inbound telephony status callback (Twilio/Exotel) logging voice outcome to timeline."""
+    from backend.tms.client import validate_awb
+
+    safe_awb = validate_awb(req.awb)
+    detail = f"status={req.call_status}" + (f", dtmf={req.dtmf_digit}" if req.dtmf_digit else "")
+    repo.add_shipment_event(safe_awb, "VOICE_CALLBACK", detail)
+    return {"status": "recorded", "awb": safe_awb, "detail": detail}
+
+
 @router.get("/brands/{brand}", response_model=BrandConfig)
 async def get_brand_config(brand: str, repo: NDRRepository = Depends(get_repo)) -> BrandConfig:
     return repo.get_brand_config(brand)
@@ -219,10 +239,25 @@ async def sweep_no_reply_timeouts(repo: NDRRepository, timeout_minutes: int = 15
             repo.add_shipment_event(ndr.awb, "REMINDER_SENT", "1st no-reply reminder sent")
         elif res.state == ConvState.HANDED_TO_OPS:
             escalated += 1
-            repo.add_shipment_event(
-                ndr.awb,
-                "OUTBOUND_VOICE_CALL",
-                f"Automated voice call fallback triggered for {ndr.awb} after no reply to reminder",
-            )
+            voice_detail = f"Automated voice call fallback triggered for {ndr.awb} after no reply to reminder"
+            voice_url = os.getenv("VOICE_WEBHOOK_URL", "").strip()
+            if voice_url:
+                import httpx
+
+                try:
+                    async with httpx.AsyncClient(timeout=5.0) as hc:
+                        vr = await hc.post(
+                            voice_url,
+                            json={
+                                "awb": ndr.awb,
+                                "brand": ndr.brand,
+                                "reason_code": ndr.reason_code.value,
+                                "language": ndr.customer.language.value if ndr.customer.language else "en",
+                            },
+                        )
+                        voice_detail = f"Outbound voice webhook HTTP {vr.status_code} for {ndr.awb}"
+                except Exception as exc:
+                    voice_detail = f"Outbound voice webhook error for {ndr.awb}: {exc}"
+            repo.add_shipment_event(ndr.awb, "OUTBOUND_VOICE_CALL", voice_detail)
             repo.add_shipment_event(ndr.awb, "OPS_HANDOFF", res.handoff_reason or "voice_fallback_and_ops_handoff")
     return {"reminded": reminded, "escalated": escalated}

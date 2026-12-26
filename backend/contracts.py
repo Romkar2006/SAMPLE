@@ -189,6 +189,7 @@ class BrandConfig(BaseModel):
 
     brand: str
     tone: str = "polite, empathetic, concise"
+    rto_freight_cost_inr: float = Field(default=175.0, ge=0.0, le=5000.0)
     allowed_actions: list[GoldAction] = Field(
         default_factory=lambda: [
             GoldAction.REATTEMPT,

@@ -260,6 +260,65 @@ async def test_trap_filler_text_and_profanity_never_become_address() -> None:
     assert r3.state == ConvState.CLOSED_POLITELY
     assert r3.extracted.action == GoldAction.CLOSE_POLITELY
     assert r3.should_write_tms is False
+
+
+@pytest.mark.asyncio
+async def test_trap_brother_ordered_with_slot_and_multilingual_promise_guard() -> None:
+    from backend.safety.policy import sanitize_reply
+
+    # Multilingual post-LLM promise filter blocks Hindi/Hinglish/Tamil promises
+    assert "माफ़" in sanitize_reply("हम आपको 10% छूट दे देंगे", Language.HI)
+    assert "Maaf" in sanitize_reply("10% discount mil jayega", Language.HINGLISH)
+    assert "மன்னிக்கவும்" in sanitize_reply("தள்ளுபடி தருகிறோம்", Language.TA)
+
+    # Brother ordered + slot in same sentence schedules reattempt instead of ignoring slot
+    orch = NDROrchestrator()
+    ndr = _make_ndr(reason=ReasonCode.CUSTOMER_REFUSED)
+    now = datetime(2026, 12, 22, 10, 0, tzinfo=IST)
+    res = await orch.handle_turn(
+        ndr=ndr,
+        state=ConvState.CONTACTED,
+        collected=ExtractedOutcome(),
+        history=[],
+        user_text="Actually my brother ordered it, he will take it tomorrow afternoon",
+        now_ist=now,
+    )
+    assert res.state == ConvState.AWAITING_CONFIRM
+    assert res.extracted.action == GoldAction.REATTEMPT
+    assert res.extracted.slot == Slot.AFTERNOON
+
+
+def test_realtime_brand_rto_cost_in_metrics_and_whatsapp_webhook(tmp_path) -> None:
+    from fastapi.testclient import TestClient
+    from backend.db.database import get_connection, init_db
+    from backend.db.repository import NDRRepository
+    from backend.main import create_app
+
+    db_file = str(tmp_path / "realtime.db")
+    conn = get_connection(db_file)
+    init_db(conn)
+    repo = NDRRepository(conn)
+    repo.upsert_brand_config(BrandConfig(brand="boAt", rto_freight_cost_inr=200.0))
+    ndr = _make_ndr(reason=ReasonCode.COD_NOT_READY)
+    ndr.brand = "boAt"
+    repo.upsert_ndr(ndr)
+    cid = repo.create_conversation(ndr, state=ConvState.RESOLVED)
+    repo.update_conversation_state(cid, ConvState.RESOLVED, outcome_action="prepaid")
+    assert repo.get_metrics()["rto_saved_inr"] == 200.0
+    conn.close()
+
+    app = create_app(db_path=db_file)
+    with TestClient(app) as client:
+        wh = client.post("/api/chat/webhook/whatsapp", json={"awb": "DLVTRAP001", "text": "Hello"})
+        assert wh.status_code == 200
+        assert len(wh.json()["messages"]) == 1
+
+        vc = client.post(
+            "/api/ops/webhook/voice/status",
+            json={"awb": "DLVTRAP001", "call_status": "completed", "dtmf_digit": "1"},
+        )
+        assert vc.status_code == 200
+        assert vc.json()["status"] == "recorded"
     assert res.should_write_tms is False
 
 
@@ -339,6 +398,65 @@ async def test_trap_filler_text_and_profanity_never_become_address() -> None:
     assert r3.state == ConvState.CLOSED_POLITELY
     assert r3.extracted.action == GoldAction.CLOSE_POLITELY
     assert r3.should_write_tms is False
+
+
+@pytest.mark.asyncio
+async def test_trap_brother_ordered_with_slot_and_multilingual_promise_guard() -> None:
+    from backend.safety.policy import sanitize_reply
+
+    # Multilingual post-LLM promise filter blocks Hindi/Hinglish/Tamil promises
+    assert "माफ़" in sanitize_reply("हम आपको 10% छूट दे देंगे", Language.HI)
+    assert "Maaf" in sanitize_reply("10% discount mil jayega", Language.HINGLISH)
+    assert "மன்னிக்கவும்" in sanitize_reply("தள்ளுபடி தருகிறோம்", Language.TA)
+
+    # Brother ordered + slot in same sentence schedules reattempt instead of ignoring slot
+    orch = NDROrchestrator()
+    ndr = _make_ndr(reason=ReasonCode.CUSTOMER_REFUSED)
+    now = datetime(2026, 12, 22, 10, 0, tzinfo=IST)
+    res = await orch.handle_turn(
+        ndr=ndr,
+        state=ConvState.CONTACTED,
+        collected=ExtractedOutcome(),
+        history=[],
+        user_text="Actually my brother ordered it, he will take it tomorrow afternoon",
+        now_ist=now,
+    )
+    assert res.state == ConvState.AWAITING_CONFIRM
+    assert res.extracted.action == GoldAction.REATTEMPT
+    assert res.extracted.slot == Slot.AFTERNOON
+
+
+def test_realtime_brand_rto_cost_in_metrics_and_whatsapp_webhook(tmp_path) -> None:
+    from fastapi.testclient import TestClient
+    from backend.db.database import get_connection, init_db
+    from backend.db.repository import NDRRepository
+    from backend.main import create_app
+
+    db_file = str(tmp_path / "realtime.db")
+    conn = get_connection(db_file)
+    init_db(conn)
+    repo = NDRRepository(conn)
+    repo.upsert_brand_config(BrandConfig(brand="boAt", rto_freight_cost_inr=200.0))
+    ndr = _make_ndr(reason=ReasonCode.COD_NOT_READY)
+    ndr.brand = "boAt"
+    repo.upsert_ndr(ndr)
+    cid = repo.create_conversation(ndr, state=ConvState.RESOLVED)
+    repo.update_conversation_state(cid, ConvState.RESOLVED, outcome_action="prepaid")
+    assert repo.get_metrics()["rto_saved_inr"] == 200.0
+    conn.close()
+
+    app = create_app(db_path=db_file)
+    with TestClient(app) as client:
+        wh = client.post("/api/chat/webhook/whatsapp", json={"awb": "DLVTRAP001", "text": "Hello"})
+        assert wh.status_code == 200
+        assert len(wh.json()["messages"]) == 1
+
+        vc = client.post(
+            "/api/ops/webhook/voice/status",
+            json={"awb": "DLVTRAP001", "call_status": "completed", "dtmf_digit": "1"},
+        )
+        assert vc.status_code == 200
+        assert vc.json()["status"] == "recorded"
 
 
 @pytest.mark.asyncio
