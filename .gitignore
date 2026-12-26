@@ -35,7 +35,6 @@ Thumbs.db
 
 # Local Agent Instructions, Reports & Understanding Docs
 .agents/
-AGENTS/
 reports/
 PRODUCT.md
 *walkthrough*.md
