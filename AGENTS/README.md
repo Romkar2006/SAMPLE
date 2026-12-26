@@ -6,14 +6,14 @@ This folder contains the complete, self-contained specifications for the **6 Bui
 - **Layer A (Product Runtime):** *Rules decide. LLM talks. Workflow tracks state.* Deterministic Python code is the runtime supervisor; no multi-agent overhead in production.
 - **Layer B (Build-Time Agents — 6 Specialists + Lead):**
 
-| # | Agent File | Role | Owned Folder(s) | Points |
-| :-: | :--- | :--- | :--- | :---: |
-| 1 | `01_fde_lead.md` | Lead / Manager & Security Gate | `docs/`, `backend/contracts.py`, root config | 10 (M1) |
-| 2 | `02_tms_integrator.md` | TMS Gateway & Write-Back | `backend/tms/` | 30 (M2 + M4) |
-| 3 | `03_agent_builder.md` | Multilingual Agent & Safety | `backend/agent/`, `backend/safety/` | 30 (M3 + M6) + 30 Bonus |
-| 4 | `04_api_eval_builder.md` | FastAPI, SQLite, Hooks & Evals | `backend/api/`, `backend/db/`, `evals/` | G1 + G2 + Hooks |
-| 5 | `05_ops_ui_builder.md` | Ops Console & Chat Simulator | `frontend/` | 15 (M5) |
-| 6 | `06_fresh_tester.md` | Isolated Fresh QA & Security | `tests/` | 15 (Engineering) |
+| # | Agent File | Role | Owned Folder(s) |
+| :-: | :--- | :--- | :--- |
+| 1 | `01_fde_lead.md` | Lead / Manager & Security Gate | `docs/`, `backend/contracts.py`, root config |
+| 2 | `02_tms_integrator.md` | TMS Gateway & Write-Back | `backend/tms/` |
+| 3 | `03_agent_builder.md` | Multilingual Agent & Safety | `backend/agent/`, `backend/safety/` |
+| 4 | `04_api_eval_builder.md` | FastAPI, SQLite, Hooks & Evals | `backend/api/`, `backend/db/`, `evals/` |
+| 5 | `05_ops_ui_builder.md` | Ops Console & Chat Simulator | `frontend/` |
+| 6 | `06_fresh_tester.md` | Isolated Fresh QA & Security | `tests/` |
 
 ## Execution Order
 1. **Checkpoint 0 (`fde-lead`):** Lock `backend/contracts.py`, SQLite schema, `.env.example`, and isolated git branch.
