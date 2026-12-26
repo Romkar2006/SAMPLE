@@ -32,3 +32,10 @@ frontend/node_modules/
 Thumbs.db
 .vscode/
 .idea/
+
+# Local Agent Instructions, Reports & Understanding Docs
+.agents/
+AGENTS/
+reports/
+PRODUCT.md
+*walkthrough*.md
